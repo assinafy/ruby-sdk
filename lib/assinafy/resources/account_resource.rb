@@ -131,6 +131,8 @@ module Assinafy
       def update(payload, account_id_override = nil)
         acc_id = account_id(account_id_override)
         body   = body_params(require_payload(payload, 'Account payload'))
+        raise ValidationError.new('Account payload must change at least one field') if body.empty?
+
         require_string(body['name'], 'name') if body.key?('name')
         validate_sender_type!(body)
 
@@ -139,15 +141,15 @@ module Assinafy
         end
       end
 
-      # Delete an account. Deletion is blocked while documents are pending.
-      # For an active paid subscription, pass `force: true` to cancel the
-      # subscription as part of deletion.
+      # Delete an account. An active paid subscription blocks deletion, together with any pending
+      # documents; pass `force: true` to cancel both as part of deletion.
       #
-      # @param force [Boolean] cancel an active paid subscription and continue
-      #   deletion (default false); it does not bypass pending-document checks
+      # @param force [Boolean] cancel the blocking paid subscription and pending documents, then
+      #   delete (default false)
       # @param account_id_override [String, nil]
       # @return [nil] the API returns `data: []`; the SDK normalizes this to `nil`
-      # @raise [Assinafy::ApiError] on an unsuccessful API response
+      # @raise [Assinafy::ApiError] on an unsuccessful API response; a blocked deletion answers `400`
+      #   with `response_data['restrictions']` codes `ActivePaidSubscription` and `PendingDocuments`
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       # @see DELETE /accounts/{account_id}
@@ -468,14 +470,16 @@ module Assinafy
       private
 
       def validate_notification_policy!(body)
-        if body.empty? || (body.keys - %w[events owners_receive_all]).any?
+        events = body['events']
+        if (body.keys - %w[events owners_receive_all]).any? ||
+           (!body.key?('owners_receive_all') && (events.nil? || events == {}))
           raise ValidationError.new('Notification policy requires events and/or owners_receive_all')
         end
 
         require_boolean(body['owners_receive_all'], 'owners_receive_all') if body.key?('owners_receive_all')
         return unless body.key?('events')
 
-        events = require_payload(body['events'], 'Notification policy events')
+        require_payload(events, 'Notification policy events')
         codes = UserResource::NOTIFICATION_PREFERENCE_CODES | UserResource::PUSH_PREFERENCE_CODES
         require_preferences(events, codes, 'Notification policy events') unless events.empty?
       end
@@ -495,9 +499,8 @@ module Assinafy
 
       def validate_sender_type!(body)
         return unless body.key?('notification_sender_type')
-        return if %w[User Account].include?(body['notification_sender_type'])
 
-        raise ValidationError.new('notification_sender_type must be User or Account')
+        require_one_of(body['notification_sender_type'], %w[User Account], 'notification_sender_type')
       end
     end
   end

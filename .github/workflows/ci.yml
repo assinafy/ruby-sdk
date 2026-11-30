@@ -91,6 +91,12 @@ jobs:
       - name: Run RuboCop
         run: bundle exec rubocop --no-color
 
+      # rbs stays outside the bundle; consumers type-check against the shipped signatures.
+      - name: Validate RBS signatures
+        run: |
+          gem install rbs --version 4.2.0 --no-document
+          rbs -I sig validate
+
   audit:
     name: bundler-audit
     runs-on: ubuntu-latest

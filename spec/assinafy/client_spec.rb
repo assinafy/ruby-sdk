@@ -2,16 +2,15 @@
 
 RSpec.describe Assinafy::Client do
   describe '.new' do
-    it 'can be created without credentials for public and authentication endpoints' do
+    it 'can be created without credentials for public and OAuth endpoints' do
       client = described_class.new
-      expect(client.auth).to be_a(Assinafy::Resources::AuthResource)
+      expect(client.oauth).to be_a(Assinafy::Resources::OAuthResource)
     end
 
     it 'accepts api_key and exposes all resource accessors' do
       client = described_class.new(api_key: 'k', account_id: 'acc')
 
       aggregate_failures do
-        expect(client.auth).to             be_a(Assinafy::Resources::AuthResource)
         expect(client.accounts).to         be_a(Assinafy::Resources::AccountResource)
         expect(client.users).to            be_a(Assinafy::Resources::UserResource)
         expect(client.documents).to        be_a(Assinafy::Resources::DocumentResource)
@@ -47,7 +46,7 @@ RSpec.describe Assinafy::Client do
       expect(client.faraday_connection.headers['Authorization']).to eq('Bearer legacy')
     end
 
-    it 'sends the exact SDK User-Agent on production and sandbox requests' do
+    it 'sends the exact SDK User-Agent on default and custom base URLs' do
       clients = [
         described_class.new(api_key: 'k', account_id: 'acc'),
         described_class.new(
@@ -105,6 +104,11 @@ RSpec.describe Assinafy::Client do
         base_url:   'https://sandbox.assinafy.com.br/v1/'
       )
       expect(client.faraday_connection.url_prefix.to_s.chomp('/')).to eq('https://sandbox.assinafy.com.br/v1')
+    end
+
+    it 'defaults to a 60-second timeout, above the 30 seconds a signed render can wait' do
+      expect(described_class.new.faraday_connection.options.timeout).to eq(60)
+      expect(Assinafy::Configuration::DEFAULT_TIMEOUT).to eq(60)
     end
 
     it 'applies the configured timeout to reads and connections' do
@@ -248,11 +252,53 @@ RSpec.describe Assinafy::Client do
     end
 
     it 'rejects malformed signer scalar fields before creating any remote resource' do
-      malformed_signers = [{ full_name: 'Valid Signer' }, { full_name: 123, email: false }]
+      malformed_signers = [signers.first, { full_name: 123, email: false }]
 
       expect do
         client.upload_and_request_signatures(source: pdf_source, signers: malformed_signers)
       end.to raise_error(Assinafy::ValidationError)
+
+      expect(a_request(:post, "#{base_url}/accounts/acc/documents")).not_to have_been_made
+      expect(a_request(:post, "#{base_url}/accounts/acc/signers")).not_to have_been_made
+    end
+
+    it 'creates signers from contact keys and puts the assignment keys on the assignment' do
+      stub_upload
+      stub_ready
+      stub_assignment
+      stub_request(:post, "#{base_url}/accounts/acc/signers")
+        .with(body: { 'full_name' => 'Example Signer', 'whatsapp_phone_number' => '+5511999999999' }.to_json)
+        .to_return(api_envelope({ 'id' => 'signer-1' }))
+      whatsapp = { full_name: 'Example Signer', phone: '+5511999999999', verification_method: 'Whatsapp',
+                   notification_methods: ['Whatsapp'], step: 1, sign_as: 'Witness', embedded: false }
+
+      client.upload_and_request_signatures(source: pdf_source, signers: [whatsapp], max_total_credits: 1)
+
+      expect(
+        a_request(:post, "#{base_url}/documents/doc-1/assignments").with(
+          body: { 'method' => 'virtual', 'signers' => [{
+            'id' => 'signer-1', 'verification_method' => 'Whatsapp', 'notification_methods' => ['Whatsapp'],
+            'step' => 1, 'embedded' => false, 'sign_as' => 'Witness'
+          }], 'max_total_credits' => 1 }
+        )
+      ).to have_been_made
+    end
+
+    it 'requires the contact each notification uses and valid assignment keys before uploading' do
+      invalid = [
+        [{ full_name: 'No Email' }],
+        [{ full_name: 'No Phone', email: 'signer@example.com', verification_method: 'Whatsapp' }],
+        [{ full_name: 'Certificate', whatsapp_phone_number: '+5511999999999',
+           verification_method: 'DigitalCertificate' }],
+        [signers.first.merge(verification_method: 'Sms')],
+        [signers.first.merge(step: 2)]
+      ]
+      invalid.each do |bad|
+        expect { client.upload_and_request_signatures(source: pdf_source, signers: bad) }
+          .to raise_error(Assinafy::ValidationError)
+      end
+      expect { client.upload_and_request_signatures(source: pdf_source, signers: signers, max_total_credits: -1) }
+        .to raise_error(Assinafy::ValidationError, /max_total_credits/)
 
       expect(a_request(:post, "#{base_url}/accounts/acc/documents")).not_to have_been_made
       expect(a_request(:post, "#{base_url}/accounts/acc/signers")).not_to have_been_made

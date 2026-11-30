@@ -14,7 +14,8 @@ module Assinafy
       #
       # @param params [Hash] documented `search` query; additional deployment-specific keys are forwarded
       # @param account_id_override [String, nil]
-      # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { ... } }`
+      # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { ... } }`; `meta` is absent when the
+      #   response carries no pagination headers
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
@@ -52,7 +53,8 @@ module Assinafy
       #
       # @param payload [Hash]
       # @option payload [String] :name  required tag display name
-      # @option payload [String, nil] :color optional 6-digit hex color, with or without `#`
+      # @option payload [String, nil] :color optional 6-digit hex color; a leading `#` is accepted and
+      #   removed before sending
       # @param account_id_override [String, nil]
       # @return [Hash] the created tag object
       # @raise [Assinafy::ValidationError] if `:name` is missing or blank
@@ -93,7 +95,8 @@ module Assinafy
       # @param tag_id [String]
       # @param payload [Hash]
       # @option payload [String] :name optional new name
-      # @option payload [String, nil] :color optional new color; nil clears it
+      # @option payload [String, nil] :color optional new 6-digit hex color (a leading `#` is removed);
+      #   nil clears it
       # @param account_id_override [String, nil]
       # @return [Hash] the updated tag object
       # @raise [Assinafy::ValidationError] if the payload is empty or `:name` is blank
@@ -163,14 +166,19 @@ module Assinafy
       private
 
       def tag_payload(payload, require_name:)
-        raw  = require_payload(payload, 'Tag payload')
-        body = body_params(raw)
-        body['color'] = nil if explicit_nil_color?(raw)
+        body = nullable_body(require_payload(payload, 'Tag payload'), %w[color])
 
-        validate_tag_name!(body, require_name: require_name)
-        if body.key?('color') && !body['color'].nil?
+        if require_name || body.key?('name')
+          problem = require_name ? 'is required' : 'cannot be blank'
+          raise ValidationError.new("Tag name #{problem}") if body['name'].to_s.strip.empty?
+
+          require_string(body['name'], 'Tag name')
+        end
+        unless body['color'].nil?
           color = require_string(body['color'], 'Tag color')
           raise ValidationError.new('Tag color must be a 6-digit hex color') unless color.match?(/\A#?[0-9a-f]{6}\z/i)
+
+          body['color'] = color.delete_prefix('#')
         end
 
         if !require_name && body.empty?
@@ -178,20 +186,6 @@ module Assinafy
         end
 
         body
-      end
-
-      def validate_tag_name!(body, require_name:)
-        has_name = body.key?('name')
-        require_string(body['name'], 'Tag name') if has_name && !body['name'].to_s.strip.empty?
-        blank = body['name'].to_s.strip.empty?
-
-        raise ValidationError.new('Tag name is required') if require_name && (!has_name || blank)
-        raise ValidationError.new('Tag name cannot be blank') if !require_name && has_name && blank
-      end
-
-      def explicit_nil_color?(payload)
-        (payload.key?(:color) && payload[:color].nil?) ||
-          (payload.key?('color') && payload['color'].nil?)
       end
     end
   end

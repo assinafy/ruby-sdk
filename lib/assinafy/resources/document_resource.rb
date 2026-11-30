@@ -7,18 +7,21 @@ module Assinafy
     # See https://api.assinafy.com.br/v1/docs#document for the full
     # documentation of these endpoints.
     class DocumentResource < BaseResource
-      READY_STATUSES   = %w[metadata_ready pending_signature certificated].freeze
+      READY_STATUSES   = %w[metadata_ready pending_signature pending_identity_review certificating certificated].freeze
       FAILED_STATUSES  = %w[failed rejected_by_signer rejected_by_user expired].freeze
       ARTIFACT_TYPES   = %w[original certificated certificate-page bundle pades].freeze
+      UPLOAD_EXTENSIONS = %w[.pdf .doc .docx .odt].freeze
+      private_constant :UPLOAD_EXTENSIONS
 
-      # Upload a PDF and create a document.
+      # Upload a PDF, or a Word or OpenDocument text file (`.doc`, `.docx`, `.odt`) that the API
+      # converts to PDF, and create a document.
       #
-      # @param source [String, Hash] either a path to a PDF on disk, or a
+      # @param source [String, Hash] either a path to the file on disk, or a
       #   Hash with `:file_path` (path) **or** `:buffer` + `:file_name` (raw bytes).
       # @param options [Hash]
       # @option options [String] :account_id override the client default
       # @return [Hash] document object
-      # @raise [Assinafy::ValidationError] on invalid input or empty/non-PDF file
+      # @raise [Assinafy::ValidationError] on invalid input, an empty file or an unsupported format
       # @raise [Assinafy::ApiError]        on a non-2xx response
       #
       # @see POST /accounts/{account_id}/documents
@@ -36,10 +39,10 @@ module Assinafy
       #     'name' => 'customer_agreement.pdf',
       #     'status' => 'uploaded',
       #     'artifacts' => {
-      #       'original' => 'https://sandbox.assinafy.com.br/v1/documents/<id>/download/original'
+      #       'original' => 'https://api.assinafy.com.br/v1/documents/<id>/download/original'
       #     },
       #     'is_closed' => false,
-      #     'signing_url' => 'https://app-sandbox.assinafy.com.br/sign/document-id',
+      #     'signing_url' => 'https://app.assinafy.com.br/sign/document-id',
       #     'verification_code' => nil,
       #     'verification_url' => nil,
       #     'decline_reason' => nil,
@@ -51,19 +54,23 @@ module Assinafy
       #   }
       # @example Upload raw bytes from memory
       #   client.documents.upload(buffer: pdf_bytes, file_name: 'in_memory.pdf')
-      # @note The SDK enforces the `.pdf` extension and 25 MB limit; the API
-      #   performs authoritative PDF-structure validation.
+      # @example Upload a Word file; the document is stored as a PDF
+      #   # Body: file=<binary application/vnd.openxmlformats-officedocument.wordprocessingml.document>
+      #   client.documents.upload('/tmp/customer_agreement.docx')
+      #   # => { 'resource' => 'document', 'id' => 'document-id', 'status' => 'uploaded', ... }
+      # @note The SDK enforces the file extension and 25 MB limit; the API
+      #   performs authoritative file-structure validation.
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       def upload(source, options = {})
         options = require_payload(options, 'Upload options')
         buffer, file_name = read_source(source, max_bytes: MAX_UPLOAD_BYTES)
-        validate_pdf_source!(buffer, file_name, max_bytes: MAX_UPLOAD_BYTES)
+        validate_document_source!(buffer, file_name, UPLOAD_EXTENSIONS)
 
         acc_id = account_id(options[:account_id])
 
         @logger.info("Uploading document (#{buffer.bytesize} bytes)")
 
-        payload = { file: file_part(buffer, file_name, 'application/pdf') }
+        payload = { file: file_part(buffer, file_name) }
 
         document = call('Document upload failed') do
           http_post("accounts/#{acc_id}/documents", payload)
@@ -100,18 +107,18 @@ module Assinafy
       #         'name' => 'customer_agreement.pdf',
       #         'status' => 'metadata_ready',
       #         'artifacts' => {
-      #           'original' => 'https://sandbox.assinafy.com.br/v1/documents/1031ff84.../download/original',
-      #           'thumbnail' => 'https://sandbox.assinafy.com.br/v1/documents/1031ff84.../thumbnail'
+      #           'original' => 'https://api.assinafy.com.br/v1/documents/1031ff84.../download/original',
+      #           'thumbnail' => 'https://api.assinafy.com.br/v1/documents/1031ff84.../thumbnail'
       #         },
       #         'is_closed' => false,
-      #         'signing_url' => 'https://app-sandbox.assinafy.com.br/sign/document-id-3',
+      #         'signing_url' => 'https://app.assinafy.com.br/sign/document-id-3',
       #         'decline_reason' => nil,
       #         'declined_by' => nil,
       #         'tags' => [],
       #         'assignment' => nil,
       #         'pages' => [
       #           { 'id' => 'page-id-2', 'number' => 1, 'height' => 1651,
-      #             'width' => 1275, 'download_url' => 'https://sandbox.assinafy.com.br/v1/documents/.../download' }
+      #             'width' => 1275, 'download_url' => 'https://api.assinafy.com.br/v1/documents/.../download' }
       #         ],
       #         'created_at' => '2026-06-05T20:50:31Z',
       #         'updated_at' => '2026-06-05T20:50:34Z'
@@ -157,7 +164,7 @@ module Assinafy
       #         'status' => 'metadata_ready',
       #         'artifacts' => { 'original' => 'https://...', 'thumbnail' => 'https://...' },
       #         'is_closed' => false,
-      #         'signing_url' => 'https://app-sandbox.assinafy.com.br/sign/103b0253...',
+      #         'signing_url' => 'https://app.assinafy.com.br/sign/103b0253...',
       #         'tags' => [],
       #         'created_at' => '2026-07-20T15:53:37Z',
       #         'updated_at' => '2026-07-20T15:53:41Z'
@@ -172,7 +179,7 @@ module Assinafy
         require_string(query, 'Search query') unless query.nil?
 
         call_list('Failed to search documents') do
-          http_get("accounts/#{acc_id}/documents/search", filters.merge(search: query))
+          http_get("accounts/#{acc_id}/documents/search", query.nil? ? filters : filters.merge(search: query))
         end
       end
 
@@ -198,6 +205,7 @@ module Assinafy
       #     { 'code' => 'certificated', 'deletable' => false },
       #     { 'code' => 'rejected_by_signer', 'deletable' => true },
       #     { 'code' => 'pending_signature', 'deletable' => true },
+      #     { 'code' => 'pending_identity_review', 'deletable' => true },
       #     { 'code' => 'rejected_by_user', 'deletable' => true },
       #     { 'code' => 'failed', 'deletable' => true }
       #   ]
@@ -229,11 +237,11 @@ module Assinafy
       #     'name' => 'customer_agreement.pdf',
       #     'status' => 'metadata_ready',
       #     'artifacts' => {
-      #       'original' => 'https://sandbox.assinafy.com.br/v1/documents/1032009d.../download/original',
-      #       'thumbnail' => 'https://sandbox.assinafy.com.br/v1/documents/1032009d.../thumbnail'
+      #       'original' => 'https://api.assinafy.com.br/v1/documents/1032009d.../download/original',
+      #       'thumbnail' => 'https://api.assinafy.com.br/v1/documents/1032009d.../thumbnail'
       #     },
       #     'is_closed' => false,
-      #     'signing_url' => 'https://app-sandbox.assinafy.com.br/sign/document-id',
+      #     'signing_url' => 'https://app.assinafy.com.br/sign/document-id',
       #     'decline_reason' => nil,
       #     'declined_by' => nil,
       #     'tags' => [],
@@ -241,7 +249,7 @@ module Assinafy
       #     'has_contract' => false,
       #     'pages' => [
       #       { 'id' => 'page-id', 'number' => 1, 'height' => 1651,
-      #         'width' => 1275, 'download_url' => 'https://sandbox.assinafy.com.br/v1/documents/.../download' }
+      #         'width' => 1275, 'download_url' => 'https://api.assinafy.com.br/v1/documents/.../download' }
       #     ],
       #     'created_at' => '2026-06-05T21:21:12Z',
       #     'updated_at' => '2026-06-05T21:21:15Z'
@@ -280,7 +288,7 @@ module Assinafy
       #     'status' => 'metadata_ready',
       #     'artifacts' => { 'original' => 'https://...', 'thumbnail' => 'https://...' },
       #     'is_closed' => false,
-      #     'signing_url' => 'https://app-sandbox.assinafy.com.br/sign/103b0253...',
+      #     'signing_url' => 'https://app.assinafy.com.br/sign/103b0253...',
       #     'tags' => [],
       #     'created_at' => '2026-07-20T15:53:37Z',
       #     'updated_at' => '2026-07-20T15:53:41Z'
@@ -325,7 +333,6 @@ module Assinafy
         clock    = Process::CLOCK_MONOTONIC
         deadline = Process.clock_gettime(clock) + max_wait_seconds
         attempts = 0
-        # @type var last_document: Assinafy::api_object?
         last_document = nil
 
         @logger.info("Waiting for document to be ready: #{doc_id}")
@@ -363,7 +370,7 @@ module Assinafy
       # @param artifact_name [String] `original`, `certificated`, `certificate-page`, `pades`, or
       #   `bundle` (default `certificated`)
       # @return [String] binary PDF body
-      # @raise [Assinafy::ValidationError] on unknown artifact type
+      # @raise [Assinafy::ValidationError] on an invalid ID or unknown artifact
       # @see GET /documents/{document_id}/download/{artifact_name}
       # @example Download the original upload and save it to disk
       #   # Request: GET /documents/{document_id}/download/original
@@ -377,7 +384,7 @@ module Assinafy
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       def download(document_id, artifact_name = 'certificated')
         doc_id = require_id(document_id, 'Document ID')
-        art    = artifact_type(artifact_name)
+        art    = require_one_of(artifact_name, ARTIFACT_TYPES, 'artifact')
 
         call_binary('Failed to download document') do
           http_get("documents/#{doc_id}/download/#{art}")
@@ -502,11 +509,14 @@ module Assinafy
         end
       end
 
-      # Permanently delete a document. Only allowed for "deletable" statuses.
+      # Permanently delete a document. Only allowed for "deletable" statuses. A document in
+      # `pending_signature` or `pending_identity_review` is cancelled first, exactly as {#cancel} does;
+      # use {#cancel} to stop signing and keep the document.
       #
       # @param document_id [String]
       # @return [nil]
-      # @raise [Assinafy::ApiError] on an unsuccessful API response
+      # @raise [Assinafy::ApiError] on an unsuccessful API response: `409` (`EnvelopeOpen`) for a document
+      #   of an open envelope, `400` for a certificated document or one still being processed
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       # @see DELETE /documents/{documentId}
@@ -522,6 +532,27 @@ module Assinafy
         call_void('Failed to delete document') do
           http_delete("documents/#{doc_id}")
         end
+      end
+
+      # Cancel a document that is `pending_signature` or `pending_identity_review` and keep it.
+      # It moves to `rejected_by_user`; its signers and owner are notified and its files and history stay.
+      # A fully signed document answers `409` (`DocumentClosed`). A document of an open envelope answers
+      # `409` (`EnvelopeOpen`): cancel the envelope or remove the document from it instead.
+      #
+      # @param document_id [String]
+      # @return [Hash] the cancelled Document
+      # @raise [Assinafy::ApiError] on an unsuccessful API response (`400` when not cancellable)
+      # @raise [Assinafy::NetworkError] on transport or TLS failure
+      # @raise [Assinafy::ValidationError] on an invalid ID
+      # @see PUT /documents/{documentId}/cancel
+      # @example Cancel signing and keep the document
+      #   client.documents.cancel('document-id') # PUT; no body
+      #   # => { 'resource' => 'document', 'id' => 'document-id', 'status' => 'rejected_by_user',
+      #   #      'is_closed' => true, 'name' => 'contract.pdf', ... }
+      def cancel(document_id)
+        doc_id = require_id(document_id, 'Document ID')
+
+        call('Failed to cancel document') { http_put("documents/#{doc_id}/cancel") }
       end
 
       # Create a document from a template; its assignment is created asynchronously.
@@ -634,9 +665,9 @@ module Assinafy
         end
       end
 
-      # Verify a certificated document by its signature hash.
+      # Verify a certificated document by its signature hash or its verification code.
       #
-      # @param hash [String]
+      # @param hash [String] the signature hash, or the document's verification code
       # @return [Hash] verification result; `is_valid` is false when the hash is unknown
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
@@ -656,6 +687,7 @@ module Assinafy
       #     'signer_count' => '1',
       #     'completed_count' => 1,
       #     'completed_at' => '2023-01-27T19:27:44Z',
+      #     'certificated_at' => '2023-01-27T19:27:45Z',
       #     'verified_at' => '2023-01-27T19:27:46Z',
       #     'is_valid' => true,
       #     'message' => ''
@@ -700,8 +732,10 @@ module Assinafy
         end
       end
 
-      # Email a 6-digit access token for the document to its signer (public endpoint;
-      # no workspace credentials are sent).
+      # Sends the signer this document's signature request again by email, with its existing link and,
+      # when the verification method uses one, its verification code; nothing is renewed. At most once
+      # every two minutes per signer; an envelope's documents share that interval. Public endpoint: no
+      # workspace credentials are sent.
       #
       # @param document_id [String]
       # @param recipient   [String] the signer's email address (required)
@@ -713,7 +747,7 @@ module Assinafy
       # @raise [Assinafy::ValidationError] when the recipient is missing or not an email address,
       #   when the channel is not `email`, or when both `recipient:` and `email:` are given
       # @see PUT /public/documents/{document_id}/send-token
-      # @example Email the access token to the signer (no auth required)
+      # @example Send the signature request again (no auth required)
       #   client.documents.send_token('document-id', recipient: 'signer@example.com')
       #
       #   # Request: PUT /public/documents/{document_id}/send-token
@@ -917,7 +951,7 @@ module Assinafy
         { signed: signed, total: total, pending: pending, percentage: percentage }
       end
 
-      # Read the sender's stated signing capacities. Available on staging; requires documents:read.
+      # Read the sender's stated signing capacities. Requires documents:read.
       # @param document_id [String]
       # @return [Array<Hash>] signer_id and sign_as, or [] before assignment creation
       # @raise [ValidationError] on an invalid ID
@@ -932,7 +966,7 @@ module Assinafy
       end
 
       # Read invitation delivery/open timestamps. Opens are hints, not proof a person read the message.
-      # Available on staging; requires documents:read.
+      # Requires documents:read.
       # @param document_id [String]
       # @return [Array<Hash>] signer_id and notification_history, or [] before assignment creation
       # @raise [ValidationError] on an invalid ID
@@ -948,7 +982,7 @@ module Assinafy
         call_array('Failed to read notification history') { http_get("documents/#{id}/notification-history") }
       end
 
-      # Read contacts following this document without signing. Available on staging; requires documents:read.
+      # Read contacts following this document without signing. Requires documents:read.
       # @param document_id [String]
       # @return [Array<Hash>] Signer objects, in configured order, excluding deleted contacts
       # @raise [ValidationError] on an invalid ID
@@ -964,7 +998,7 @@ module Assinafy
       end
 
       # Replace watchers before a document ends. They receive a completion/decline/expiry email without a file/link.
-      # Available on staging; requires documents:write. Workspace notification policy does not suppress these emails.
+      # Requires documents:write. Workspace notification policy does not suppress these emails.
       # @param document_id [String]
       # @param watcher_ids [Array<String>] at most ten workspace contact IDs with email; [] clears all
       # @return [Array<Hash>] Signer objects, as returned by watchers
@@ -1003,25 +1037,15 @@ module Assinafy
 
       def activity_params(params)
         query = query_params(require_payload(params, 'Activity parameters'))
-        if query.key?('sort') && !%w[id -id].include?(query['sort'])
-          raise ValidationError.new('Activity sort must be id or -id')
-        end
-
-        %w[page per-page].each do |key|
-          next unless query.key?(key)
-
-          value = query[key]
-          unless value.is_a?(Integer) && value > 0 && (key != 'per-page' || value <= 100)
-            raise ValidationError.new("#{key} must be a positive Integer (per_page at most 100)")
-          end
-        end
+        require_one_of(query['sort'], %w[id -id], 'Activity sort') if query.key?('sort')
+        %w[page per-page].each { |key| require_integer(query[key], key, 1) if query.key?(key) }
         query
       end
 
       def uploaded_document_id(document)
         id = document['id'] if document.is_a?(Hash)
-        require_id(id, 'Uploaded document ID')
-      rescue ValidationError
+        return id if path_segment?(id)
+
         raise Assinafy::Error.new(
           'Upload succeeded but no usable document ID was returned',
           { document: document }
@@ -1036,17 +1060,12 @@ module Assinafy
       end
 
       def template_body(signers_or_payload, options = {}, require_signer_id: false)
-        require_payload(options, 'Template document options')
         body =
           if signers_or_payload.is_a?(Hash)
             signers_or_payload.merge(options)
           else
             options.merge(signers: signers_or_payload)
           end
-
-        unless body[:signers] || body['signers']
-          raise ValidationError.new('signers are required')
-        end
 
         body = body_params(body)
         validate_template_signers!(body['signers'], require_signer_id)
@@ -1098,13 +1117,6 @@ module Assinafy
         end
 
         tags.each { |tag| require_string(tag, 'Tag ID') }
-      end
-
-      def artifact_type(artifact_name)
-        value = require_id(artifact_name, 'Artifact name').to_s
-        return value if ARTIFACT_TYPES.include?(value)
-
-        raise ValidationError.new('Invalid artifact type', { artifact_name: artifact_name })
       end
     end
   end

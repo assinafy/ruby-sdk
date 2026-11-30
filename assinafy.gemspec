@@ -9,7 +9,7 @@ Gem::Specification.new do |spec|
   spec.email   = ['sdk@assinafy.com.br']
 
   spec.summary     = 'Ruby SDK for the Assinafy digital signature API'
-  spec.description = 'Ruby SDK for Assinafy. Covers the documented authentication, OAuth 2.1, account, ' \
+  spec.description = 'Ruby SDK for Assinafy. Covers the documented OAuth 2.1, account, ' \
                      'user, document, envelope, contract, signer, assignment, scheduled-send, webhook, template, ' \
                      'tag, and field APIs, ' \
                      'plus the high-level upload_and_request_signatures helper.'
@@ -26,7 +26,7 @@ Gem::Specification.new do |spec|
   spec.metadata['rubygems_mfa_required'] = 'true'
 
   spec.files         = Dir['lib/**/*.rb', 'sig/**/*.rbs', 'CHANGELOG.md', 'LICENSE', 'README.md', 'README.en.md'] +
-                       ['docs/API_REFERENCE.md']
+                       ['docs/API_REFERENCE.md', 'docs/GUIDE.md']
   spec.require_paths = ['lib']
 
   spec.add_dependency 'faraday', '>= 2.14.3', '< 3.0'

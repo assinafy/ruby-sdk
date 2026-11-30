@@ -5,10 +5,6 @@ RSpec.describe Assinafy::Resources::FieldResource do
   let(:connection) { build_test_connection(base_url) }
   let(:resource)   { described_class.new(connection, 'acc') }
 
-  def without_workspace_auth?(request)
-    !request.headers.key?('X-Api-Key') && !request.headers.key?('Authorization')
-  end
-
   describe '#create' do
     it 'posts to /accounts/{id}/fields' do
       stub_request(:post, "#{base_url}/accounts/acc/fields")

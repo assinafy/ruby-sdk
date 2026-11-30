@@ -79,7 +79,7 @@ module Assinafy
         return false unless secret && !secret.empty?
         return false unless signature && !signature.to_s.strip.empty?
 
-        body     = payload.is_a?(String) ? payload : payload.to_s
+        body     = payload.to_s
         expected = OpenSSL::HMAC.hexdigest('SHA256', secret, body)
         provided = signature.to_s.strip
 
@@ -94,7 +94,7 @@ module Assinafy
       # @param payload [String]
       # @return [Hash, nil]
       def extract_event(payload)
-        text   = payload.is_a?(String) ? payload : payload.to_s
+        text   = payload.to_s
         parsed = JSON.parse(text)
         parsed.is_a?(Hash) ? parsed : nil
       rescue JSON::ParserError

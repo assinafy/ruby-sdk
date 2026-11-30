@@ -2,12 +2,57 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.4.0] - 2026-11-30
+
+### Added
+
+- `DocumentResource#cancel` stops a document that is out for signature or awaiting identity review and keeps it,
+  with its files and history, as `rejected_by_user`.
+- Document uploads accept DOC, DOCX and ODT files, which the API converts to PDF.
+- Signature and initial images can be JPEG as well as PNG.
+- `Client#upload_and_request_signatures` accepts each signer's `verification_method`, `notification_methods`,
+  `step`, `sign_as` and `embedded`, plus `max_total_credits:`, and checks that every signer has the email or
+  WhatsApp number its notification needs before anything is uploaded.
+- `docs/GUIDE.md`, the end-to-end integration guide with the calls for every resource.
+- CI validates the syntax of the shipped RBS signatures.
+
+### Changed
+
+- The default timeout is 60 seconds, so a signed page render that waits up to 30 seconds can answer in time.
+- `OAuthResource#authorization_server_metadata` without a URL discovers the authorization server from the
+  protected-resource metadata.
+- `Assinafy::OAuth.authorization_url` requires at least one scope.
+- `SignerDocumentResource#download` requires `signer_access_code:` and serves only the `original` artifact.
+- `SignerResource#confirm_data` sends only the email, WhatsApp number and terms acceptance that the API reads.
+- Tag colors are sent without a leading `#`.
+- Account updates and notification-policy updates reject an empty body before a request.
+- Page sizes are no longer capped locally; the API answers at most 50 rows a page.
+- Programming errors raised while sending a request propagate unchanged instead of being wrapped in
+  `Assinafy::Error`; transport and response-parsing failures are still wrapped.
+- Cost documentation follows the plan-dependent prices and the `FreePlanEmailLimit` refusal.
+
+### Removed
+
+- `Client#auth` and `AuthResource`: login, password, two-factor, social-login and API-key operations.
+  Authenticate with an API key or an OAuth client created in the Assinafy app; `token:` takes an OAuth access
+  token.
+
+### Fixed
+
+- `ContractResource#get` and `#related` return `nil` only when the document has no contract terms; an unknown
+  document raises `ApiError`.
+- Contract `metadata` keys are sent exactly as given.
+- `DocumentResource#wait_until_ready` treats `certificating` and `pending_identity_review` as ready.
+- Document and signer-document searches keep a `search:` filter passed in parameters when no query is given.
+- Assignment signers treat `embedded: nil` as omitted, and a collect page may carry no fields.
+- Signer updates resolve the `phone` and `name` aliases once, so an explicit canonical value always wins.
+
 ## [2.3.0] - 2026-11-24
 
 ### Added
 
-- Scheduled assignment and envelope creation, listing, cancellation and immediate delivery for environments that publish scheduled sends.
-- Document watchers, signer capacities (`sign_as`), notification delivery/open history, and envelope reminder cost estimates on staging.
+- Scheduled assignment and envelope creation, listing, cancellation and immediate delivery.
+- Document watchers, signer capacities (`sign_as`), notification delivery/open history, and envelope reminder cost estimates.
 
 ### Fixed
 
@@ -176,7 +221,7 @@ All notable changes to the `assinafy` Ruby gem are documented here.
 - The OAuth guides cover refresh-token rotation (every refresh returns a new refresh token valid for 30 days and
   retires the old one): storing the new tokens and rebuilding the client, never resending a refresh token after
   an ambiguous failure, and revoking the refresh token currently stored on disconnect. They also cover checking
-  `state` and `iss` against the values stored for each authorization attempt (the sandbox has its own issuer)
+  `state` and `iss` against the values stored for each authorization attempt (each environment has its own issuer)
   and finding the connected workspace through `GET /accounts`.
 
 ## 1.8.1
@@ -311,7 +356,7 @@ All notable changes to the `assinafy` Ruby gem are documented here.
 - `AuthResource#link_social_login` (`POST /auth/link-social-login`).
 - `SignerResource#upload_signature` accepts an optional `reuse:` flag.
 - An opt-in live integration suite (`spec/integration/`, gated by `ASSINAFY_LIVE=1`)
-  that drives representative workflows against the sandbox and self-cleans.
+  that drives representative workflows against a live workspace and self-cleans.
 - A `.github/dependabot.yml` (bundler + github-actions) so dependency advisories are
   caught automatically.
 
@@ -374,8 +419,7 @@ documentation at <https://api.assinafy.com.br/v1/docs>.
   `event_data` is deprecated in favor of `#event_payload`/`#event_object`.
 - `DocumentResource#send_token` validates `recipient`/`channel` before the request.
 - `SignerResource#find_by_email` now paginates through all result pages instead of
-  relying on a single oversized page (the API clamps `per-page` to its own maximum —
-  observed as 50 on the sandbox).
+  relying on a single oversized page (the API clamps `per-page` to its own maximum of 50).
 - `Client#upload_and_request_signatures` raises a clear `ApiError` if a created
   signer comes back without an ID, rather than building an assignment with `nil` IDs.
 - `TagResource#update` rejects an empty payload or a blank name before issuing a no-op PUT.

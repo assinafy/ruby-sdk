@@ -138,7 +138,7 @@ module Assinafy
       redirect_uri: String,
       ?code_verifier: String?,
       ?code_challenge: String?,
-      ?scope: Array[String] | String | nil,
+      scope: Array[String] | String,
       ?state: String?,
       ?resource: String?,
       ?authorization_endpoint: String,
@@ -156,30 +156,6 @@ module Assinafy
       RATE_LIMIT_HEADERS: Hash[Symbol, String]
 
       def initialize: (untyped connection, ?String? default_account_id, ?_Logger? logger) -> void
-    end
-
-    class AuthResource < BaseResource
-      def login: (email: String, password: String) -> api_object
-      def social_login: (provider: String, token: String, has_accepted_terms: bool) -> api_object
-      def link_social_login: (provider: String, token: String) -> nil
-      def create_api_key: (password: String) -> api_object
-      def get_api_key: () -> api_object?
-      def api_key: () -> api_object?
-      def delete_api_key: () -> nil
-      def change_password: (email: String, password: String, new_password: String) -> api_object
-      def request_password_reset: (email: String) -> api_object
-      def reset_password: (email: String, new_password: String, ?token: String?) -> api_object
-      def verify_mfa: (mfa_token: String, code: String) -> api_object
-      def mfa_methods: () -> api_object
-      def start_totp_enrollment: (?label: String?) -> api_object
-      def confirm_totp_enrollment: (
-        method_id: String,
-        code: String,
-        ?password: String?,
-        ?reauth_code: String?
-      ) -> api_object
-      def regenerate_recovery_codes: (?password: String?, ?code: String?) -> api_object
-      def delete_mfa_method: (String method_id, ?password: String?, ?code: String?) -> api_object
     end
 
     class OAuthResource < BaseResource
@@ -210,7 +186,7 @@ module Assinafy
       ) -> nil
       def userinfo: () -> api_object
       def protected_resource_metadata: () -> api_object
-      def authorization_server_metadata: (?String url) -> api_object
+      def authorization_server_metadata: (?String? url) -> api_object
     end
 
     class AccountResource < BaseResource
@@ -268,6 +244,7 @@ module Assinafy
       def activities: (String document_id, ?params params) -> Array[api_object]
       def activities_page: (String document_id, ?params params) -> list_result
       def delete: (String document_id) -> nil
+      def cancel: (String document_id) -> api_object
       def create_from_template: (
         String template_id,
         Array[params] | params signers_or_payload,
@@ -357,7 +334,7 @@ module Assinafy
       def start_identity_verification: (consent: bool, signer_access_code: String) -> api_object
       def accept_terms: (signer_access_code: String) -> api_object?
       def verify_email: (verification_code: String, signer_access_code: String) -> Array[untyped]?
-      def confirm_data: (String document_id, params payload, signer_access_code: String) -> Array[untyped]
+      def confirm_data: (String document_id, params payload, signer_access_code: String) -> Array[untyped]?
       def upload_signature: (
         String content,
         signer_access_code: String,
@@ -390,7 +367,7 @@ module Assinafy
         String signer_id,
         String document_id,
         ?String artifact_name,
-        ?signer_access_code: String?
+        signer_access_code: String
       ) -> String
     end
 
@@ -513,7 +490,6 @@ module Assinafy
   end
 
   class Client
-    attr_reader auth: Resources::AuthResource
     attr_reader oauth: Resources::OAuthResource
     attr_reader accounts: Resources::AccountResource
     attr_reader users: Resources::UserResource
@@ -550,7 +526,8 @@ module Assinafy
       ?wait_for_ready: bool,
       ?expires_at: String?,
       ?copy_receivers: Array[String]?,
-      ?account_id: String?
+      ?account_id: String?,
+      ?max_total_credits: Numeric | String | nil
     ) -> workflow_result
     def faraday_connection: () -> untyped
   end

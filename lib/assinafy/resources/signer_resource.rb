@@ -12,6 +12,8 @@ module Assinafy
     class SignerResource < BaseResource
       EMAIL_REGEX     = Utils::EMAIL_PATTERN
       SIGNATURE_TYPES = %w[signature initial].freeze
+      SIGNATURE_CONTENT_TYPES = %w[image/png image/jpeg].freeze
+      private_constant :SIGNATURE_CONTENT_TYPES
 
       # Validate and normalize a payload accepted by {#create} without sending
       # a request. Useful for preflighting multi-step workflows before they
@@ -63,6 +65,7 @@ module Assinafy
       #   #   "full_name"             => "Example Signer",
       #   #   "email"                 => "signer@example.com",
       #   #   "whatsapp_phone_number" => nil,
+      #   #   "government_id"         => nil,
       #   #   "has_accepted_terms"    => false
       #   # }
       def create(payload, account_id_override = nil)
@@ -94,6 +97,7 @@ module Assinafy
       #   #   "full_name"             => "Example Signer",
       #   #   "email"                 => "signer@example.com",
       #   #   "whatsapp_phone_number" => nil,
+      #   #   "government_id"         => nil,
       #   #   "has_accepted_terms"    => false
       #   # }
       def get(signer_id, account_id_override = nil)
@@ -124,6 +128,7 @@ module Assinafy
       #   #       "full_name"             => "Example Signer",
       #   #       "email"                 => "signer@example.com",
       #   #       "whatsapp_phone_number" => nil,
+      #   #       "government_id"         => nil,
       #   #       "has_accepted_terms"    => false
       #   #     }
       #   #     # ... (one Hash per signer)
@@ -149,7 +154,8 @@ module Assinafy
       # @option payload [String] :full_name
       # @option payload [String, nil] :email
       # @option payload [String, nil] :whatsapp_phone_number E.164; normalized on save
-      # @option payload [String, nil] :phone alias for `:whatsapp_phone_number`
+      # @option payload [String, nil] :phone alias for `:whatsapp_phone_number`; the canonical key wins when both
+      #   are given, even when it is nil
       # @option payload [String, nil] :government_id CPF (digits) or CNPJ (may be alphanumeric); normalized on save
       # @param account_id_override [String, nil]
       # @return [Hash] updated signer object (envelope `data` unwrapped)
@@ -170,6 +176,7 @@ module Assinafy
       #   #   "full_name"             => "Updated Signer",
       #   #   "email"                 => "signer@example.com",
       #   #   "whatsapp_phone_number" => nil,
+      #   #   "government_id"         => "00000000000",
       #   #   "has_accepted_terms"    => false
       #   # }
       def update(signer_id, payload, account_id_override = nil)
@@ -222,12 +229,13 @@ module Assinafy
       #   #   "full_name"             => "Example Signer",
       #   #   "email"                 => "signer@example.com",
       #   #   "whatsapp_phone_number" => nil,
+      #   #   "government_id"         => nil,
       #   #   "has_accepted_terms"    => false
       #   # }
       #   #
       #   # => nil # when no returned signer matches
       def find_by_email(email, account_id_override = nil)
-        assert_email!(email)
+        Utils.require_email(email)
         target = email.downcase
         page   = 1
 
@@ -261,7 +269,9 @@ module Assinafy
       #   #   "full_name"             => "Signer Name",
       #   #   "email"                 => "signer@example.com",
       #   #   "whatsapp_phone_number" => "+15555550100",
+      #   #   "government_id"         => nil,
       #   #   "has_accepted_terms"    => false,
+      #   #   "verification_method"   => "Email",
       #   #   "has_signature"         => false, # self-only field
       #   #   "has_initial"           => false, # self-only field
       #   #   "is_signature_reusable" => false  # self-only field
@@ -391,13 +401,13 @@ module Assinafy
       end
 
       # Confirm the contact used by the assignment and optionally accept terms. Certificate signers
-      # must do both before opening GET /sign. Existing additional payload fields are passed through.
-      # Only email, whatsapp_phone_number and has_accepted_terms are read by the API.
+      # must do both before opening GET /sign. The API reads only email, whatsapp_phone_number and
+      # has_accepted_terms, so those are the only keys sent.
       #
       # @param document_id [String]
-      # @param payload [Hash] email, whatsapp_phone_number and has_accepted_terms
+      # @param payload [Hash] email, whatsapp_phone_number (or its phone alias) and has_accepted_terms
       # @param signer_access_code [String]
-      # @return [Array] empty Array on success
+      # @return [Array, nil] empty Array on success; nil when the response carries no data
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
@@ -410,11 +420,11 @@ module Assinafy
       #   # => []
       def confirm_data(document_id, payload, signer_access_code:)
         doc_id = require_id(document_id, 'Document ID')
-        body   = body_params(require_payload(payload))
+        raw    = require_payload(payload).transform_keys(&:to_s)
         code   = require_signer_access_code(signer_access_code)
-        require_string(body['full_name'], 'Full name') if body.key?('full_name')
+        raw['whatsapp_phone_number'] = raw['phone'] unless raw.key?('whatsapp_phone_number')
+        body = body_params(raw.slice('email', 'whatsapp_phone_number', 'has_accepted_terms'))
         Utils.require_email(body['email']) if body.key?('email')
-        require_string(body['government_id'], 'Government ID') if body.key?('government_id')
         require_string(body['whatsapp_phone_number'], 'WhatsApp number') if body.key?('whatsapp_phone_number')
         require_boolean(body['has_accepted_terms'], 'has_accepted_terms') if body.key?('has_accepted_terms')
 
@@ -424,12 +434,12 @@ module Assinafy
         end
       end
 
-      # Upload the signer's signature image. The request body is raw image bytes.
+      # Upload the signer's signature image, PNG or JPEG. The request body is raw image bytes.
       #
       # @param content            [String] raw image bytes
       # @param signer_access_code [String]
       # @param type               [String] `signature` or `initial`
-      # @param content_type       [String] must be `image/png`
+      # @param content_type       [String] `image/png` or `image/jpeg`
       # @param reuse              [Boolean, nil] when true, marks the signature as
       #   reusable for future documents (documented `reuse` query flag)
       # @return [Array, nil] empty Array; nil for older no-data responses
@@ -455,24 +465,14 @@ module Assinafy
           raise ValidationError.new('Signature content must be a non-empty String')
         end
 
-        unless content_type == 'image/png'
-          raise ValidationError.new('Signature content type must be image/png')
-        end
-
+        require_one_of(content_type, SIGNATURE_CONTENT_TYPES, 'Signature content type')
         require_boolean(reuse, 'reuse') unless reuse.nil?
         sig_type = signature_type(type)
         code     = require_signer_access_code(signer_access_code)
 
         call('Failed to upload signer signature') do
-          @connection.post('signature') do |request|
-            prepare_request(
-              request,
-              { signer_access_code: code, type: sig_type, reuse: reuse },
-              workspace_auth: false
-            )
-            request.headers['Content-Type'] = content_type
-            request.body = content
-          end
+          http_post('signature', content, { signer_access_code: code, type: sig_type, reuse: reuse },
+                    workspace_auth: false, headers: { 'Content-Type' => content_type })
         end
       end
 
@@ -546,67 +546,41 @@ module Assinafy
 
       private
 
-      def assert_email!(email)
-        Utils.require_email(email)
-      end
+      SIGNER_KEY_ALIASES = { 'full_name' => 'name', 'whatsapp_phone_number' => 'phone' }.freeze
+      private_constant :SIGNER_KEY_ALIASES
 
+      # An alias is read only when its canonical key is absent (on create, also
+      # when it is nil), so an update's explicit nil clears the field instead
+      # of being replaced by the alias.
       def signer_payload(payload, require_full_name:)
-        raw = require_payload(payload, 'Signer payload')
-        p   = raw.transform_keys(&:to_s)
+        p = signer_fields(require_payload(payload, 'Signer payload').transform_keys(&:to_s), require_full_name)
 
-        full_name = signer_full_name(p, require_full_name)
-
-        email = p['email']
-        assert_email!(email) unless email.nil? || (!require_full_name && email == '')
-
-        phone = signer_phone(p)
-
-        body = body_params(
-          full_name:             full_name,
-          email:                 email,
-          whatsapp_phone_number: phone
-        )
-        government_id = signer_government_id(p)
-        body['government_id'] = government_id unless government_id.nil?
-        require_full_name ? body : signer_update_payload(p, body)
-      end
-
-      def signer_update_payload(p, body)
-        p['whatsapp_phone_number'] = p['phone'] if !p.key?('whatsapp_phone_number') && p.key?('phone')
-        %w[email whatsapp_phone_number government_id].each do |key|
-          body[key] = nil if p.key?(key) && p[key].nil?
+        if (require_full_name || p.key?('full_name')) && !non_blank_string?(p['full_name'])
+          raise ValidationError.new('full_name must be a non-empty String')
         end
-        require_string(body['full_name'], 'Full name') if p.key?('full_name') || p.key?('name')
-        body
+
+        Utils.require_email(p['email']) unless p['email'].nil? || (!require_full_name && p['email'] == '')
+        %w[whatsapp_phone_number government_id].each do |key|
+          raise ValidationError.new("#{key} must be a String") unless p[key].nil? || p[key].is_a?(String)
+        end
+
+        nullable_body(p, require_full_name ? [] : %w[email whatsapp_phone_number government_id])
       end
 
-      def signer_full_name(payload, required)
-        full_name = payload['full_name'].nil? ? payload['name'] : payload['full_name']
-        return full_name if !required && full_name.nil?
-        return full_name if full_name.is_a?(String) && !full_name.strip.empty?
-
-        raise ValidationError.new('full_name must be a non-empty String')
+      def signer_fields(raw, create)
+        %w[full_name email whatsapp_phone_number government_id].each_with_object({}) do |key, fields|
+          source = key
+          source = SIGNER_KEY_ALIASES.fetch(key, key) if create ? raw[key].nil? : !raw.key?(key)
+          fields[key] = raw[source] if raw.key?(source)
+        end
       end
 
-      def signer_phone(payload)
-        phone = payload['whatsapp_phone_number'].nil? ? payload['phone'] : payload['whatsapp_phone_number']
-        return phone if phone.nil? || phone.is_a?(String)
-
-        raise ValidationError.new('whatsapp_phone_number must be a String')
-      end
-
-      def signer_government_id(payload)
-        government_id = payload['government_id']
-        return government_id if government_id.nil? || government_id.is_a?(String)
-
-        raise ValidationError.new('government_id must be a String')
+      def non_blank_string?(value)
+        value.is_a?(String) && !value.strip.empty?
       end
 
       def signature_type(type)
-        value = require_id(type, 'Signature type').to_s
-        return value if SIGNATURE_TYPES.include?(value)
-
-        raise ValidationError.new('Signature type must be signature or initial', { type: type })
+        require_one_of(type, SIGNATURE_TYPES, 'Signature type')
       end
     end
   end

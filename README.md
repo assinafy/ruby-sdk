@@ -5,11 +5,11 @@
 [![CI](https://github.com/assinafy/ruby-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/assinafy/ruby-sdk/actions/workflows/ci.yml)
 [![Gem Version](https://img.shields.io/gem/v/assinafy.svg)](https://rubygems.org/gems/assinafy)
 
-SDK Ruby 3.2+ (prefira 4.0.10, 3.4.13 ou 3.3.14) para todas as operações publicadas da [API Assinafy v1](https://api.assinafy.com.br/v1/docs).
+SDK Ruby 3.2+ (prefira 4.0.10, 3.4.13 ou 3.3.14) para as operações de integração da [API Assinafy v1](https://api.assinafy.com.br/v1/docs).
 O SDK é para servidores: nunca coloque chave de API, segredo OAuth ou código de signatário em aplicativo móvel,
 navegador, log ou repositório. A referência completa, com payloads de cada operação, está em
-[docs/API_REFERENCE.md](docs/API_REFERENCE.md); a lista detalhada por recurso está em
-[README.en.md](README.en.md).
+[docs/API_REFERENCE.md](docs/API_REFERENCE.md); o passo a passo e as chamadas de cada recurso estão em
+[docs/GUIDE.md](docs/GUIDE.md).
 
 ## Instalação e cliente
 
@@ -25,14 +25,16 @@ client = Assinafy::Client.new(
   api_key:    ENV.fetch('ASSINAFY_API_KEY'),
   account_id: ENV.fetch('ASSINAFY_ACCOUNT_ID'),
   base_url:   ENV.fetch('ASSINAFY_BASE_URL', 'https://api.assinafy.com.br/v1'),
-  timeout:    30
+  timeout:    60
 )
 ```
 
-Use `https://sandbox.assinafy.com.br/v1` no sandbox. O SDK exige URL absoluta, usa TLS 1.2+ e aceita
-credenciais por cliente: prefira `api_key:` para a workspace ou `token:` para sessão/OAuth; se ambas forem
-configuradas, a chave não vazia tem precedência. Endpoints públicos e de
-signatário removem essas credenciais e enviam apenas o código próprio da operação.
+O SDK exige URL absoluta, usa TLS 1.2+ e aceita
+credenciais por cliente: `api_key:` para a workspace ou `token:` para um access token OAuth; se ambas forem
+configuradas, a chave não vazia tem precedência. Login, senhas, dois fatores e chaves de API ficam no aplicativo
+Assinafy; o SDK não os encapsula. Endpoints públicos e de
+signatário removem essas credenciais e enviam apenas o código próprio da operação. Mantenha `timeout` acima de
+30 segundos: a renderização de páginas assinadas pode aguardar 30 segundos antes de responder.
 
 ## OAuth 2.1 para marketplace
 
@@ -74,14 +76,14 @@ o refresh token mais recente. `client.oauth.userinfo`, `protected_resource_metad
 
 ## Fluxo completo de assinatura
 
-1. Faça upload e espere os metadados do PDF.
+1. Faça upload de PDF, DOC, DOCX ou ODT (até 25 MB) e espere os metadados.
 2. Crie ou reutilize os signatários.
 3. Estime o custo.
 4. Crie um assignment `virtual` ou `collect`.
 5. O signatário aceita os termos, confirma sua identidade e assina ou recusa.
 6. Acompanhe atividades/webhooks, baixe o artefato e verifique seu hash.
 7. Opcionalmente registre termos contratuais, aditivos, renovação ou encerramento.
-8. Exclua somente os recursos que sua aplicação possui, depois dos dependentes.
+8. Cancele (`documents.cancel`) ou exclua somente os recursos que sua aplicação possui, depois dos dependentes.
 
 ```ruby
 document = client.documents.upload(file_path: '/tmp/contract.pdf')
@@ -105,7 +107,7 @@ assignment = client.assignments.create(document.fetch('id'), request)
 ```
 
 `Client#upload_and_request_signatures` executa upload, signatários e assignment numa chamada e valida todo o
-pedido antes da rede. Templates configurados usam `client.documents.create_from_template`; aguarde o estado
+pedido, incluindo os métodos de cada signatário, antes da rede. Templates configurados usam `client.documents.create_from_template`; aguarde o estado
 `pending_signature` para ler o assignment gerado. `idempotency_key:` evita duplicar a criação após perda de resposta.
 
 Para vários documentos na mesma solicitação, use `client.envelopes.estimate_cost` e `create` com `name`,
@@ -113,36 +115,39 @@ Para vários documentos na mesma solicitação, use `client.envelopes.estimate_c
 e artefatos; a criação aceita `idempotency_key:` e `max_total_credits` limita o gasto. A mesma proteção de custo
 existe em assignments e templates. Consulte uso e recursos do plano em `accounts.usage` e `accounts.get`.
 
-No staging, `assignments.schedule` e `envelopes.schedule` recebem `send_at:`; acompanhe, cancele ou antecipe com
-`scheduled_sends`. Também há `documents.signer_capacities`, `watchers`/`set_watchers` e `notification_history`.
-Veja [disponibilidade e fluxo](README.en.md#scheduled-sends-and-document-recipients-staging); produção ainda não publica essas rotas.
+`assignments.schedule` e `envelopes.schedule` recebem `send_at:` (de uma hora a 90 dias); acompanhe, cancele ou
+antecipe com `scheduled_sends`. Também há `documents.signer_capacities`, `watchers`/`set_watchers`,
+`notification_history` e `documents.cancel`, que interrompe a assinatura e mantém o documento. Veja o
+[guia de integração](docs/GUIDE.md#scheduled-sends-and-document-recipients).
 
 ### Verificação e notificação
 
 | `verification_method` | Notificação | Regras |
 | --- | --- | --- |
 | `Email` | `Email` | código por e-mail |
-| `Whatsapp` | `Whatsapp` | código por WhatsApp |
-| `IdDocumentFaceMatchBasic` | `Email` ou `Whatsapp` | documento + selfie; requer CPF válido e recurso na conta |
-| `DigitalCertificate` | `Email` ou `Whatsapp` | A1/A3 no Web PKI hospedado; somente assignment `virtual` |
+| `Whatsapp` | `Whatsapp` | código por WhatsApp; 0,4 crédito no Pro e 0,45 nos demais planos |
+| `IdDocumentFaceMatchBasic` | `Email` ou `Whatsapp` | documento + selfie; requer CPF válido e recurso na conta; 0,25 a 1,5 crédito conforme o plano |
+| `DigitalCertificate` | `Email` ou `Whatsapp` | A1/A3 no Web PKI hospedado; somente assignment `virtual`; preço do plano |
 
-Use exatamente uma notificação por signatário. Etapas são opcionais, mas, quando usadas, devem ser positivas,
+Os preços dependem do plano; `estimate_cost` devolve o valor exato com o detalhamento. Use exatamente uma
+notificação por signatário. Etapas são opcionais, mas, quando usadas, devem ser positivas,
 contíguas a partir de 1 e atribuídas a todos; valores iguais são paralelos. Um signatário de certificado fica
 sozinho na etapa. `expires_at` deve ter fuso e ficar pelo menos uma hora no futuro.
 
 Na biometria, `signers.start_identity_verification(consent: true, signer_access_code:)` devolve uma URL bearer:
 preserve o fragmento e não a armazene em logs ou browser storage. O revisor usa `assignments.identity_review`,
 `identity_review_image` e `decide_identity_review`. Evidências existem apenas durante `InReview` e não devem ser
-cacheadas; imagens e decisões exigem chave/sessão. OAuth pode ler o resumo com `documents:read`. Uma rejeição
+cacheadas; imagens e decisões exigem chave de API. OAuth pode ler o resumo com `documents:read`. Uma rejeição
 cancela o documento. Certificados A1/A3 são concluídos no fluxo hospedado; o SDK não
 inventa os endpoints de handshake ainda não publicados.
 
 Operações do signatário usam `signer_access_code:` sem chave/token da workspace. O fluxo inclui termos,
 confirmação de dados, OTP, identidade, imagem de assinatura, `assignments.sign`/`decline` e operações em lote em
-`signer_documents`. Para `virtual`, envie `[]` a `assignments.sign`; para `collect`, grave PNGs de assinatura e rubrica.
+`signer_documents`. Para `virtual`, envie `[]` a `assignments.sign`; para `collect`, grave imagens PNG ou JPEG de
+assinatura e rubrica.
 
 Assinatura embutida usa `embedded: true` em signatários Email/Whatsapp, origens cadastradas em `accounts` e
-`assignments.create_embed_session` no servidor. Exige recurso Embed e chave/sessão, sem OAuth de terceiros.
+`assignments.create_embed_session` no servidor. Exige recurso Embed e chave de API, sem OAuth de terceiros.
 Downloads de original exigem código do signatário; cópias certificadas usam links temporários autenticados.
 
 ## Webhooks e artefatos
@@ -154,7 +159,7 @@ bruto antes de interpretar JSON:
 endpoint = client.webhooks.create_endpoint(
   url: 'https://example.com/webhooks/assinafy',
   email: 'ops@example.com',
-  events: ['document_certificated'],
+  events: ['document_ready'],
   signing_enabled: true
 )
 
@@ -165,7 +170,7 @@ event = verifier.extract_event(raw_body)
 ```
 
 Deduplicate por `webhook-id`. O timestamp tem tolerância padrão de 300 segundos. Aplicações OAuth precisam guardar
-o segredo da criação: a leitura exige chave/sessão; OAuth com `webhooks:write` pode rotacionar e guardar o novo
+o segredo da criação: a leitura exige chave de API; OAuth com `webhooks:write` pode rotacionar e guardar o novo
 segredo. `keep_previous: true` mantém ambos por 24 horas. Depois da certificação, use
 `documents.download`, `thumbnail`, `download_page`, `activities` e `verify` conforme o artefato.
 
@@ -180,7 +185,7 @@ Falhas da API levantam `Assinafy::ApiError`; OAuth usa `OAuthError < ApiError`; 
 `#retry_after` o atraso de `429`; o SDK nunca repete automaticamente. Listagens paginadas devolvem
 `{ data:, meta: }`, listas simples devolvem `Array`, binários devolvem `String` e respostas vazias devolvem `nil`.
 
-Recursos: `accounts`, `auth`, `oauth`, `users`, `documents`, `contracts`, `signers`, `signer_documents`,
+Recursos: `accounts`, `oauth`, `users`, `documents`, `contracts`, `signers`, `signer_documents`,
 `assignments`, `envelopes`, `scheduled_sends`, `templates`, `tags`, `fields`, `webhooks` e `webhook_verifier`. As assinaturas RBS ficam em
 [`sig/assinafy.rbs`](sig/assinafy.rbs).
 

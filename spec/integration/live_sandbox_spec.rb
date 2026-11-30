@@ -199,11 +199,6 @@ RSpec.describe 'Assinafy live sandbox', :live, order: :defined do # rubocop:disa
     expect(me['accounts']).to be_an(Array)
   end
 
-  it 'reads API key metadata without rotating or deleting the key' do
-    api_key = client.auth.get_api_key
-    expect([Hash, NilClass]).to include(api_key.class)
-  end
-
   it 'lists accounts, reads the current account and its theme' do
     aggregate_failures do
       expect(client.accounts.list[:data]).to be_an(Array)

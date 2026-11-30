@@ -22,8 +22,12 @@ module Assinafy
       # `update` alias). Accounts with several endpoints should use
       # {#create_endpoint} / {#update_endpoint}.
       #
+      # `is_active` defaults to `true`, so a call that leaves it out reactivates an inactive endpoint
+      # and lifts a pause. The `url` is always required and must be HTTPS; to change the events of an
+      # older endpoint registered over HTTP, use {#update_endpoint}.
+      #
       # @param payload [Hash]
-      # @option payload [String]        :url       endpoint that will receive events
+      # @option payload [String]        :url       HTTPS endpoint that will receive events
       # @option payload [String]        :email     contact email for delivery health
       # @option payload [Array<String>] :events    event-type IDs (see {#list_event_types})
       # @option payload [Boolean]       :is_active default `true` when omitted
@@ -71,11 +75,11 @@ module Assinafy
 
       alias update register
 
-      # Fetch the account's oldest webhook endpoint. Returns `nil` on 404
-      # (no endpoint configured yet).
+      # Fetch the account's oldest webhook endpoint. An account with nothing configured answers 200
+      # with `url`, `email` and `updated_at` set to nil.
       #
       # @param account_id_override [String, nil]
-      # @return [Hash, nil] subscription object, or `nil` when none is configured (404)
+      # @return [Hash, nil] subscription object; `nil` only if the API answers 404
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
@@ -83,7 +87,7 @@ module Assinafy
       # @example Fetch the current subscription
       #   client.webhooks.get
       #   # GET /accounts/{account_id}/webhooks/subscriptions
-      #   # => unwrapped data payload returned (nil if no subscription exists):
+      #   # => unwrapped data payload returned:
       #   # {
       #   #   'events' => ["document_ready", "signer_signed_document"],
       #   #   'is_active' => false,
@@ -93,6 +97,9 @@ module Assinafy
       #   #   'email' => "webhook@example.com",
       #   #   'updated_at' => "2026-06-05T21:13:24Z"
       #   # }
+      #   # With nothing configured:
+      #   # { 'events' => [], 'is_active' => false, 'is_held' => false, 'held_since' => nil,
+      #   #   'url' => nil, 'email' => nil, 'updated_at' => nil }
       def get(account_id_override = nil)
         acc_id = account_id(account_id_override)
 
@@ -146,14 +153,11 @@ module Assinafy
       #   # GET /webhooks/event-types
       #   # => unwrapped data payload returned:
       #   # [
-      #   #   { 'id' => "document_uploaded", 'description' => "Document uploaded" },
-      #   #   { 'id' => "document_metadata_ready", 'description' => "Document metadata ready" },
-      #   #   { 'id' => "document_prepared", 'description' => "Document prepared" },
-      #   #   { 'id' => "assignment_created", 'description' => "Assignment created" },
-      #   #   { 'id' => "signature_requested", 'description' => "Signature requested" },
-      #   #   { 'id' => "document_ready", 'description' => "All signers signed" },
-      #   #   { 'id' => "signer_created", 'description' => "Signer created" },
-      #   #   { 'id' => "signer_email_verified", 'description' => "Signer email verified" }
+      #   #   { 'id' => "document_uploaded", 'description' => "Triggered when a document is uploaded." },
+      #   #   { 'id' => "signature_requested", 'description' => "Triggered when a signature is requested." },
+      #   #   { 'id' => "signer_signed_document", 'description' => "Triggered when a signer signs a document." },
+      #   #   { 'id' => "document_ready",
+      #   #     'description' => "Triggered when a document is certificated, after all signers have signed." }
       #   #   # ... (read list_event_types for the complete current catalogue)
       #   # ]
       def list_event_types
@@ -173,27 +177,30 @@ module Assinafy
       # @raise [Assinafy::ValidationError] on invalid required input
       # @see GET /accounts/{account_id}/webhooks
       # @example List delivery attempts, filtered to undelivered
-      #   client.webhooks.list_dispatches(delivered: false, 'per-page': 20)
+      #   client.webhooks.list_dispatches(delivered: false, per_page: 20)
       #   # GET /accounts/{account_id}/webhooks?delivered=false&per-page=20
       #   # => unwrapped data payload returned (pagination from x-pagination-* headers):
       #   # {
       #   #   data: [
       #   #     {
-      #   #       'id' => "dispatch-id",
-      #   #       event:         "signature_requested",
-      #   #       activity_id:   15431,
-      #   #       endpoint:      "https://example.com/webhook",
-      #   #       payload:       { 'id' => 15431, event: "signature_requested", object: {}, subject: {}, payload: {} },
-      #   #       delivered:     false,
-      #   #       webhook_id:    "webhook-id-placeholder",
-      #   #       attempt:       2,
-      #   #       kind:          "scheduled",
-      #   #       will_retry:    false,
-      #   #       http_status:   404,
-      #   #       response_body: "{\"success\":false,...}",
-      #   #       error:         "Client error: `POST https://example.com/webhook` resulted in a 404 ...",
-      #   #       'created_at' => "2026-07-20T15:57:38Z",
-      #   #       'updated_at' => "2026-07-20T15:57:38Z"
+      #   #       'id'            => "dispatch-id",
+      #   #       'event'         => "signature_requested",
+      #   #       'activity_id'   => 15431,
+      #   #       'endpoint_id'   => "webhook-endpoint-id",
+      #   #       'endpoint'      => "https://example.com/webhook",
+      #   #       'payload'       => { 'id' => 15431, 'event' => "signature_requested", 'object' => {},
+      #   #                            'subject' => {}, 'payload' => {} },
+      #   #       'delivered'     => false,
+      #   #       'webhook_id'    => "webhook-id-placeholder",
+      #   #       'attempt'       => 2,
+      #   #       'kind'          => "scheduled",
+      #   #       'will_retry'    => false,
+      #   #       'duration_ms'   => 184,
+      #   #       'http_status'   => 404,
+      #   #       'response_body' => "{\"success\":false,...}",
+      #   #       'error'         => "Client error: `POST https://example.com/webhook` resulted in a 404 ...",
+      #   #       'created_at'    => "2026-07-20T15:57:38Z",
+      #   #       'updated_at'    => "2026-07-20T15:57:38Z"
       #   #     }
       #   #     # ... (see docs for full dispatch shape)
       #   #   ],
@@ -221,22 +228,24 @@ module Assinafy
       #   # POST /accounts/{account_id}/webhooks/dispatch-id/retry  (no request body)
       #   # => unwrapped data payload returned:
       #   # {
-      #   #   resource:      "activity_dispatching_history",
-      #   #   'id' => "dispatch-id",
-      #   #   event:         "signature_requested",
-      #   #   activity_id:   15431,
-      #   #   endpoint:      "https://example.com/webhook",
-      #   #   payload:       { 'id' => 15431, event: "signature_requested", object: {}, subject: {} },
-      #   #   delivered:     true,
-      #   #   webhook_id:    "webhook-id-placeholder",
-      #   #   attempt:       1,
-      #   #   kind:          "manual",
-      #   #   will_retry:    false,
-      #   #   http_status:   200,
-      #   #   response_body: "OK",
-      #   #   error:         nil,
-      #   #   'created_at' => "2026-07-20T15:57:38Z",
-      #   #   'updated_at' => "2026-07-20T15:57:39Z"
+      #   #   'resource'      => "activity_dispatching_history",
+      #   #   'id'            => "dispatch-id",
+      #   #   'event'         => "signature_requested",
+      #   #   'activity_id'   => 15431,
+      #   #   'endpoint_id'   => "webhook-endpoint-id",
+      #   #   'endpoint'      => "https://example.com/webhook",
+      #   #   'payload'       => { 'id' => 15431, 'event' => "signature_requested", 'object' => {}, 'subject' => {} },
+      #   #   'delivered'     => true,
+      #   #   'webhook_id'    => "webhook-id-placeholder",
+      #   #   'attempt'       => 1,
+      #   #   'kind'          => "manual",
+      #   #   'will_retry'    => false,
+      #   #   'duration_ms'   => 184,
+      #   #   'http_status'   => 200,
+      #   #   'response_body' => "OK",
+      #   #   'error'         => nil,
+      #   #   'created_at'    => "2026-07-20T15:57:38Z",
+      #   #   'updated_at'    => "2026-07-20T15:57:39Z"
       #   # }
       def retry_dispatch(dispatch_id, account_id_override = nil)
         acc_id = account_id(account_id_override)
@@ -522,8 +531,7 @@ module Assinafy
       def webhook_body(payload, allowed, required)
         body = require_payload(payload, 'Webhook payload').transform_keys(&:to_sym)
 
-        unknown = body.keys - allowed
-        raise ValidationError.new("Unknown webhook fields: #{unknown.join(', ')}") unless unknown.empty?
+        reject_unknown_keys!(body, allowed, 'webhook fields')
 
         missing = required - body.keys
         raise ValidationError.new("Missing webhook fields: #{missing.join(', ')}") unless missing.empty?

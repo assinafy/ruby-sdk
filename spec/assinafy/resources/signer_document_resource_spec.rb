@@ -5,11 +5,17 @@ RSpec.describe Assinafy::Resources::SignerDocumentResource do
   let(:connection) { build_test_connection(base_url) }
   let(:resource)   { described_class.new(connection) }
 
-  def without_workspace_auth?(request)
-    !request.headers.key?('X-Api-Key') && !request.headers.key?('Authorization')
-  end
-
   describe '#search' do
+    it 'keeps a caller-supplied search filter when no query is given' do
+      url = "#{base_url}/signers/signer-1/documents/search"
+      stub_request(:get, url).with(query: { 'search' => 'from-params', 'signer-access-code' => 'code' })
+                             .to_return(api_envelope([]))
+      stub_request(:get, url).with(query: { 'search' => 'from-params' }).to_return(api_envelope([]))
+
+      expect(resource.search('signer-1', nil, { search: 'from-params' }, signer_access_code: 'code')).to eq(data: [])
+      expect(resource.search_as_workspace('signer-1', nil, { search: 'from-params' })).to eq(data: [])
+    end
+
     it 'rejects a missing or nil access code instead of falling back to workspace credentials' do
       expect { resource.search('signer-1', 'contract') }.to raise_error(Assinafy::ValidationError, /Signer access code/)
       expect { resource.search('signer-1', 'contract', {}, signer_access_code: nil) }
@@ -239,19 +245,15 @@ RSpec.describe Assinafy::Resources::SignerDocumentResource do
       expect(resource.download('signer-1', 'doc-1', signer_access_code: 'code')).to eq('PDF')
     end
 
-    it 'rejects missing credentials and invalid artifacts before sending' do
-      expect { resource.download('signer-1', 'doc-1') }.to raise_error(Assinafy::ValidationError, /Signer access code/)
-      expect { resource.download('signer-1', 'doc-1', '../users', signer_access_code: 'code') }
-        .to raise_error(Assinafy::ValidationError)
+    it 'rejects missing credentials and every artifact but the original before sending' do
+      expect { resource.download('signer-1', 'doc-1') }.to raise_error(ArgumentError, /signer_access_code/)
+      expect { resource.download('signer-1', 'doc-1', signer_access_code: nil) }
+        .to raise_error(Assinafy::ValidationError, /Signer access code/)
+      ['../users', 'certificated'].each do |artifact|
+        expect { resource.download('signer-1', 'doc-1', artifact, signer_access_code: 'code') }
+          .to raise_error(Assinafy::ValidationError, /artifact must be one of: original/)
+      end
       expect(a_request(:get, %r{/download/})).not_to have_been_made
-    end
-
-    it 'retains explicit artifact names for servers supporting them' do
-      path = "#{base_url}/signers/signer-1/documents/doc-1/download/certificated"
-      stub_request(:get, path).with(query: { 'signer-access-code' => 'code' })
-                              .to_return(status: 200, body: 'PDF', headers: { 'Content-Type' => 'application/pdf' })
-
-      expect(resource.download('signer-1', 'doc-1', 'certificated', signer_access_code: 'code')).to eq('PDF')
     end
   end
 

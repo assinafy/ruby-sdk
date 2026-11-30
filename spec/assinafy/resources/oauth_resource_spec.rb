@@ -23,10 +23,6 @@ RSpec.describe Assinafy::Resources::OAuthResource do
     'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'
   end
 
-  def unauthenticated_request
-    ->(request) { !request.headers.key?('X-Api-Key') && !request.headers.key?('Authorization') }
-  end
-
   # RFC 6749 §4.1.3/§6 and RFC 7009 §2.1: token and revocation requests are
   # form posts, not JSON.
   def form_encoded
@@ -66,7 +62,7 @@ RSpec.describe Assinafy::Resources::OAuthResource do
 
     it 'sends no workspace credentials' do
       stub_request(:post, "#{base_url}/oauth/token")
-        .with(&unauthenticated_request)
+        .with { |request| without_workspace_auth?(request) }
         .to_return(json_response(token_response))
 
       resource.exchange_code(code: 'c', client_id: 'i', code_verifier: verifier)
@@ -158,7 +154,7 @@ RSpec.describe Assinafy::Resources::OAuthResource do
   describe '#refresh' do
     it 'posts the refresh_token grant' do
       stub_request(:post, "#{base_url}/oauth/token")
-        .with(&unauthenticated_request)
+        .with { |request| without_workspace_auth?(request) }
         .to_return(json_response(token_response))
 
       expect(resource.refresh(refresh_token: 'stored-refresh', client_id: 'client-id'))
@@ -255,7 +251,7 @@ RSpec.describe Assinafy::Resources::OAuthResource do
   describe '#revoke' do
     it 'posts the token without workspace credentials and returns nil' do
       stub_request(:post, "#{base_url}/oauth/revoke")
-        .with(&unauthenticated_request)
+        .with { |request| without_workspace_auth?(request) }
         .to_return(status: 200, body: '')
 
       expect(
@@ -300,8 +296,10 @@ RSpec.describe Assinafy::Resources::OAuthResource do
 
     it 'form-encodes a confidential client secret without workspace credentials' do
       request = stub_request(:post, "#{base_url}/oauth/revoke")
-                .with(headers: form_encoded, body: { 'token' => 't', 'client_id' => 'i', 'client_secret' => 's+&=' },
-                      &unauthenticated_request)
+                .with(headers: form_encoded,
+                      body:    { 'token' => 't', 'client_id' => 'i', 'client_secret' => 's+&=' }) do |sent|
+                  without_workspace_auth?(sent)
+                end
                 .to_return(status: 200, body: '')
 
       expect(resource.revoke(token: 't', client_id: 'i', client_secret: 's+&=')).to be_nil
@@ -399,7 +397,7 @@ RSpec.describe Assinafy::Resources::OAuthResource do
     # prefix that base_url carries.
     it 'gets the document from the host root, outside the /v1 prefix' do
       stub_request(:get, 'https://api.assinafy.com.br/.well-known/oauth-protected-resource')
-        .with(&unauthenticated_request)
+        .with { |request| without_workspace_auth?(request) }
         .to_return(json_response(metadata))
 
       expect(resource.protected_resource_metadata).to eq(metadata)
@@ -416,28 +414,31 @@ RSpec.describe Assinafy::Resources::OAuthResource do
       }
     end
 
-    it 'gets the RFC 8414 document from the authorization server host' do
-      stub_request(:get, Assinafy::OAuth::AUTHORIZATION_SERVER_METADATA_URL)
+    it 'discovers the authorization server from the protected-resource metadata' do
+      stub_request(:get, 'https://api.assinafy.com.br/.well-known/oauth-protected-resource')
+        .with { |request| without_workspace_auth?(request) }
+        .to_return(json_response({ 'authorization_servers' => ['https://auth.example.com/'] }))
+      # The authorization server is a different host; leaking the workspace key
+      # to it would hand a third party a live credential.
+      stub_request(:get, 'https://auth.example.com/.well-known/oauth-authorization-server')
+        .with { |request| without_workspace_auth?(request) }
         .to_return(json_response(metadata))
 
       expect(resource.authorization_server_metadata).to eq(metadata)
     end
 
-    # The authorization server is a different host; leaking the workspace key
-    # to it would hand a third party a live credential.
-    it 'never sends workspace credentials to the authorization server' do
-      stub_request(:get, Assinafy::OAuth::AUTHORIZATION_SERVER_METADATA_URL)
-        .with(&unauthenticated_request)
-        .to_return(json_response(metadata))
+    it 'refuses a discovered server that is missing or not HTTPS' do
+      stub_request(:get, 'https://api.assinafy.com.br/.well-known/oauth-protected-resource')
+        .to_return(json_response({ 'authorization_servers' => [] }),
+                   json_response({ 'authorization_servers' => ['http://auth.example.com'] }))
 
-      resource.authorization_server_metadata
-
-      expect(a_request(:get, Assinafy::OAuth::AUTHORIZATION_SERVER_METADATA_URL)).to have_been_made
+      expect { resource.authorization_server_metadata }.to raise_error(Assinafy::Error, /no authorization server/)
+      expect { resource.authorization_server_metadata }.to raise_error(Assinafy::ValidationError, /HTTPS/)
     end
 
-    it 'accepts a discovered override URL' do
+    it 'fetches an explicit URL without discovery or workspace credentials' do
       url = 'https://auth.example.com/.well-known/oauth-authorization-server'
-      stub_request(:get, url).to_return(json_response(metadata))
+      stub_request(:get, url).with { |request| without_workspace_auth?(request) }.to_return(json_response(metadata))
 
       expect(resource.authorization_server_metadata(url)).to eq(metadata)
     end
@@ -452,7 +453,7 @@ RSpec.describe Assinafy::Resources::OAuthResource do
 
     it 'works on a client built without any credentials' do
       stub_request(:post, "#{base_url}/oauth/token")
-        .with(&unauthenticated_request)
+        .with { |request| without_workspace_auth?(request) }
         .to_return(json_response(token_response))
 
       result = Assinafy::Client.new.oauth.exchange_code(
@@ -496,7 +497,7 @@ RSpec.describe Assinafy::Resources::OAuthResource do
                subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
                resource: 'https://api.assinafy.com.br' }
       stub_request(:post, "#{base_url}/oauth/token")
-        .with(headers: form_encoded, body: body.transform_keys(&:to_s), &unauthenticated_request)
+        .with(headers: form_encoded, body: body.transform_keys(&:to_s)) { |sent| without_workspace_auth?(sent) }
         .to_return(json_response(response))
 
       expect(resource.token(**body)).to eq(response)

@@ -19,6 +19,8 @@ module Assinafy
       ].freeze
       RENEW_FIELDS     = %w[end_date value term updated_at].freeze
       TERMINATE_FIELDS = %w[reason updated_at].freeze
+      NO_CONTRACT_TERMS = 'NoContractTerms'
+      private_constant :NO_CONTRACT_TERMS
 
       # List tracked contracts in a workspace, most recently updated first.
       #
@@ -63,7 +65,7 @@ module Assinafy
       # @param document_id [String]
       # @param account_id_override [String, nil]
       # @return [Hash, nil] a DocumentContract or DocumentContractAmendment
-      # @raise [Assinafy::ApiError] on an unsuccessful response other than 404
+      # @raise [Assinafy::ApiError] on an unsuccessful response, including 404 for an unknown document
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on an invalid ID
       # @see GET /accounts/{accountId}/documents/{documentId}/contract
@@ -91,7 +93,7 @@ module Assinafy
       #   #   'created_at' => '2026-10-23T12:00:00Z', 'updated_at' => '2027-05-12T18:20:00Z'
       #   # }
       def get(document_id, account_id_override = nil)
-        call_optional('Failed to fetch contract') do
+        call_optional('Failed to fetch contract', error_code: NO_CONTRACT_TERMS) do
           http_get(contract_path(document_id, account_id_override))
         end
       end
@@ -153,7 +155,7 @@ module Assinafy
       # @param document_id [String]
       # @param account_id_override [String, nil]
       # @return [Hash, nil] root DocumentContract with `amendments`
-      # @raise [Assinafy::ApiError] on an unsuccessful response other than 404
+      # @raise [Assinafy::ApiError] on an unsuccessful response, including 404 for an unknown document
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on an invalid ID
       # @param expand [String, nil] `document` embeds the root document, including its name
@@ -175,7 +177,7 @@ module Assinafy
           raise ValidationError.new('expand must be document')
         end
 
-        call_optional('Failed to fetch related contracts') do
+        call_optional('Failed to fetch related contracts', error_code: NO_CONTRACT_TERMS) do
           http_get("#{contract_path(document_id, account_id_override)}/related", { expand: expand })
         end
       end
@@ -251,7 +253,7 @@ module Assinafy
 
       def contract_list_params(params)
         query = query_params(require_payload(params, 'Contract filters'))
-        reject_unknown_fields!(query, LIST_FIELDS, 'contract filters')
+        reject_unknown_keys!(query, LIST_FIELDS, 'contract filters')
         validate_status_filter!(query)
         %w[counterparty search external_system external_id].each do |field|
           validate_optional_string!(query, field, field)
@@ -262,10 +264,10 @@ module Assinafy
         end
 
         if query.key?('ending_within_days')
-          validate_integer!(query['ending_within_days'], 'ending_within_days', 0, 3650)
+          require_integer(query['ending_within_days'], 'ending_within_days', 0, 3650)
         end
-        validate_integer!(query['page'], 'page', 1) if query.key?('page')
-        validate_integer!(query['per-page'], 'per_page', 1, 100) if query.key?('per-page')
+        require_integer(query['page'], 'page', 1) if query.key?('page')
+        require_integer(query['per-page'], 'per_page', 1) if query.key?('per-page')
         validate_enum!(query, 'sort', SORTS)
         validate_enum!(query, 'expand', %w[document])
         query
@@ -283,10 +285,8 @@ module Assinafy
       end
 
       def contract_payload(payload, allowed, name)
-        raw  = require_payload(payload, name)
-        body = body_params(raw)
-        raw.each { |key, value| body[key.to_s] = nil if value.nil? }
-        reject_unknown_fields!(body, allowed, name.downcase)
+        body = require_payload(payload, name).transform_keys(&:to_s)
+        reject_unknown_keys!(body, allowed, name.downcase)
         body
       end
 
@@ -321,10 +321,10 @@ module Assinafy
         end
         validate_boolean!(body, 'auto_renew')
         unless body['renewal_term_months'].nil?
-          validate_integer!(body['renewal_term_months'], 'renewal_term_months', 1, 600)
+          require_integer(body['renewal_term_months'], 'renewal_term_months', 1, 600)
         end
         unless body['notice_period_days'].nil?
-          validate_integer!(body['notice_period_days'], 'notice_period_days', 0, 3650)
+          require_integer(body['notice_period_days'], 'notice_period_days', 0, 3650)
         end
       end
 
@@ -341,7 +341,7 @@ module Assinafy
         end
 
         validate_optional_date!(body, 'end_date')
-        validate_integer!(body['term'], 'term', 1) if body.key?('term')
+        require_integer(body['term'], 'term', 1) if body.key?('term')
         validate_number!(body['value'], 'value', 0, 9_999_999_999_999.99) if body.key?('value') && !body['value'].nil?
         validate_optional_timestamp!(body, 'updated_at')
       end
@@ -378,10 +378,7 @@ module Assinafy
       def validate_enum!(body, field, allowed)
         return unless body.key?(field)
 
-        value = require_string(body[field], field)
-        return if allowed.include?(value)
-
-        raise ValidationError.new("#{field} must be one of: #{allowed.join(', ')}")
+        require_one_of(require_string(body[field], field), allowed, field)
       end
 
       def validate_boolean!(body, field)
@@ -393,19 +390,11 @@ module Assinafy
 
         value = require_string(body[field], field)
         DateTime.iso8601(value)
-        return if value.match?(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\z/)
+        return if value.match?(ZONED_ISO8601)
 
         raise ArgumentError
       rescue ArgumentError
         raise ValidationError.new("#{field} must be an ISO 8601 timestamp with a timezone")
-      end
-
-      def validate_integer!(value, name, minimum, maximum = nil)
-        valid = value.is_a?(Integer) && value >= minimum && (maximum.nil? || value <= maximum)
-        return if valid
-
-        range = maximum ? "between #{minimum} and #{maximum}" : "at least #{minimum}"
-        raise ValidationError.new("#{name} must be an Integer #{range}")
       end
 
       def validate_number!(value, name, minimum, maximum = nil)
@@ -448,11 +437,6 @@ module Assinafy
             raise ValidationError.new('External reference system contains invalid characters')
           end
         end
-      end
-
-      def reject_unknown_fields!(body, allowed, name)
-        unknown = body.keys - allowed
-        raise ValidationError.new("Unknown #{name}: #{unknown.join(', ')}") unless unknown.empty?
       end
     end
   end

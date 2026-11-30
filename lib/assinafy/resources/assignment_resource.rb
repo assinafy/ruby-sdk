@@ -19,19 +19,20 @@ module Assinafy
       #
       # - `Email` — one-time code sent to the signer's email. Free.
       # - `Whatsapp` — one-time code over WhatsApp. The verification itself is
-      #   not billed, but it requires the WhatsApp notification channel, so the
-      #   signer costs 0.45 credits (paid subscriptions only).
+      #   not billed, but it requires the WhatsApp notification channel, which
+      #   costs 0.45 credits per signer (0.4 on Pro; paid subscriptions only).
       # - `DigitalCertificate` — the signer signs with their own ICP-Brasil
       #   certificate (A1 or A3), producing a qualified PAdES signature.
       #   Requires the Digital Certificate feature, a CPF or CNPJ in the
       #   signer's `government_id`, and that the signer is alone in its signing
-      #   step on a virtual assignment. Charged 0.5 credits per signer on top of its notification
-      #   (breakdown code `SignatureDigitalCertificate`). A CPF requires that person's
-      #   certificate (an e-CPF, or an e-CNPJ naming them as legal
+      #   step on a virtual assignment. Charged per certificate signer at the plan's price, on top of its
+      #   notification (breakdown code `SignatureDigitalCertificate`); {#estimate_cost} returns the exact
+      #   charge. A CPF requires that person's certificate (an e-CPF, or an e-CNPJ naming them as legal
       #   representative); a CNPJ requires an e-CNPJ for that company, from any
       #   of its representatives.
       # - `IdDocumentFaceMatchBasic` — government ID photos, face match and liveness.
-      #   Requires its account feature and a valid CPF in `government_id`; priced per signer.
+      #   Requires its account feature and a valid CPF in `government_id`. Priced per signer by plan
+      #   (Free 1.5, Standard 1, Pro 0.5, others 0.25 credits); use {#estimate_cost} for exact prices.
       VERIFICATION_METHODS = %w[Email Whatsapp DigitalCertificate IdDocumentFaceMatchBasic].freeze
       IDENTITY_REVIEW_IMAGES = %w[document_front document_back document_pdf face].freeze
 
@@ -49,11 +50,14 @@ module Assinafy
       SIGN_ITEM_KEY_MAP = {
         'item_id'  => 'itemId',
         'field_id' => 'fieldId',
-        'page_id'  => 'pageId',
-        'value'    => 'value'
+        'page_id'  => 'pageId'
       }.freeze
+      HOSTED_VERIFICATION_METHODS = %w[DigitalCertificate IdDocumentFaceMatchBasic].freeze
+      private_constant :HOSTED_VERIFICATION_METHODS
 
       class << self
+        include Validation
+
         # Normalise a flexible Ruby-side assignment payload into the body
         # shape the API expects. Accepts:
         #
@@ -69,7 +73,8 @@ module Assinafy
         #   payloads where method-only signer descriptors carry no id
         # @option options [Boolean] :require_signers (true) false for collect estimates without signer IDs
         # @option options [Boolean] :validate_steps (true) false when template role metadata is needed
-        #   to distinguish signers from copy receivers; individual steps are always validated
+        #   to distinguish signers from copy receivers; it also skips the check that a DigitalCertificate
+        #   signer is alone in its step. Individual steps are always validated
         # @return [Hash] string-keyed body suitable for {#create} / {#estimate_cost}
         # @raise [Assinafy::ValidationError] on missing required fields
         # @example Bare signer IDs are normalised into { id: } hashes (virtual method)
@@ -143,9 +148,7 @@ module Assinafy
         private
 
         def validate_method!(method, signers, entries, payload, require_signers)
-          unless METHODS.include?(method)
-            raise ValidationError.new("Assignment method must be one of: #{METHODS.join(', ')}")
-          end
+          require_one_of(method, METHODS, 'Assignment method')
           if signers.empty? && (require_signers || method == 'virtual')
             raise ValidationError.new(
               'At least one signer is required',
@@ -162,12 +165,10 @@ module Assinafy
         # wrong type here would only fail server-side — after the caller has
         # already uploaded a document and created signers.
         def validate_optional_fields!(payload)
-          %i[message expires_at].each do |key|
-            value = payload[key]
-            next if value.nil? || value.is_a?(String)
-
-            raise ValidationError.new("#{key} must be a String", { key => value })
+          unless payload[:message].nil? || payload[:message].is_a?(String)
+            raise ValidationError.new('message must be a String', { message: payload[:message] })
           end
+
           Utils.require_expiration(payload[:expires_at])
           Utils.require_credit_ceiling(payload[:max_total_credits])
 
@@ -194,11 +195,9 @@ module Assinafy
             end
 
             page = Utils.body_params(entry)
-            require_payload_id!(page['page_id'], 'Collect page ID')
+            require_string(page['page_id'], 'Collect page ID')
             fields = page['fields']
-            unless fields.is_a?(Array) && !fields.empty?
-              raise ValidationError.new('Collect fields must be a non-empty Array')
-            end
+            raise ValidationError.new('Collect fields must be an Array') unless fields.is_a?(Array)
 
             fields.map { |field| validate_collect_field!(field, signer_ids) }
           end
@@ -210,7 +209,7 @@ module Assinafy
         def validate_collect_field!(field, signer_ids)
           raise ValidationError.new('Collect field must be a Hash') unless field.is_a?(Hash)
 
-          require_payload_id!(field['field_id'], 'Collect field ID')
+          require_string(field['field_id'], 'Collect field ID')
           unless signer_ids.include?(field['signer_id'])
             raise ValidationError.new('Collect field signer must appear in signers')
           end
@@ -227,12 +226,6 @@ module Assinafy
           field['signer_id']
         end
 
-        def require_payload_id!(value, name)
-          return if value.is_a?(String) && !value.strip.empty?
-
-          raise ValidationError.new("#{name} must be a non-empty String")
-        end
-
         def extract_signer_refs(payload)
           return payload[:signers] if payload[:signers].is_a?(Array) && !payload[:signers].empty?
 
@@ -241,16 +234,10 @@ module Assinafy
         end
 
         def normalise_signer_ref(ref, options)
-          return string_signer_ref(ref) if ref.is_a?(String)
+          return { id: require_string(ref, 'Signer ID') } if ref.is_a?(String)
           return hash_signer_ref(ref, options) if ref.is_a?(Hash)
 
           raise ValidationError.new('Invalid signer reference', { ref: ref })
-        end
-
-        def string_signer_ref(ref)
-          raise ValidationError.new('Signer ID cannot be empty') if ref.strip.empty?
-
-          { id: ref }
         end
 
         def hash_signer_ref(ref, options)
@@ -270,8 +257,10 @@ module Assinafy
           normalised[:verification_method]  = verification_method!(r)             unless r[:verification_method].nil?
           normalised[:notification_methods] = notification_methods!(r)            unless r[:notification_methods].nil?
           normalised[:step]                 = signer_step!(r[:step])              unless r[:step].nil?
-          normalised[:embedded]             = embedded_signer!(r) if r.key?(:embedded)
-          normalised[:sign_as]              = signer_capacity!(r[:sign_as]) unless r[:sign_as].nil?
+          normalised[:embedded]             = embedded_signer!(r)                 unless r[:embedded].nil?
+          unless r[:sign_as].nil?
+            normalised[:sign_as] = require_one_of(r[:sign_as], SIGNER_CAPACITIES, 'sign_as')
+          end
           validate_method_pair!(normalised)
 
           normalised
@@ -282,13 +271,7 @@ module Assinafy
         # for it already exist. Checking locally keeps the failure cheap and
         # names the accepted values.
         def verification_method!(ref)
-          value = ref[:verification_method]
-          return value if VERIFICATION_METHODS.include?(value)
-
-          raise ValidationError.new(
-            "verification_method must be one of: #{VERIFICATION_METHODS.join(', ')}",
-            { verification_method: value }
-          )
+          require_one_of(ref[:verification_method], VERIFICATION_METHODS, 'verification_method')
         end
 
         def notification_methods!(ref)
@@ -304,9 +287,8 @@ module Assinafy
         end
 
         def embedded_signer!(ref)
-          value = ref[:embedded]
-          raise ValidationError.new('embedded must be true or false') unless [true, false].include?(value)
-          if value && %w[DigitalCertificate IdDocumentFaceMatchBasic].include?(ref[:verification_method])
+          value = require_boolean(ref[:embedded], 'embedded')
+          if value && HOSTED_VERIFICATION_METHODS.include?(ref[:verification_method])
             raise ValidationError.new('Embedded signing requires Email or Whatsapp verification')
           end
 
@@ -319,17 +301,10 @@ module Assinafy
           raise ValidationError.new('step must be a positive Integer', { step: step })
         end
 
-        def signer_capacity!(value)
-          return value if SIGNER_CAPACITIES.include?(value)
-
-          raise ValidationError.new("sign_as must be one of: #{SIGNER_CAPACITIES.join(', ')}")
-        end
-
         def validate_method_pair!(signer)
           verification = signer[:verification_method]
           notification = signer[:notification_methods]&.first
-          return if verification.nil? || notification.nil? ||
-                    %w[DigitalCertificate IdDocumentFaceMatchBasic].include?(verification)
+          return if verification.nil? || notification.nil? || HOSTED_VERIFICATION_METHODS.include?(verification)
           return if verification == notification
 
           raise ValidationError.new('notification_methods must match the verification_method')
@@ -370,9 +345,10 @@ module Assinafy
 
       # List assignments for an account. API keys need accountId; OAuth tokens can infer their workspace.
       #
-      # @param params [Hash] documented `page` and `per_page` query parameters
+      # @param params [Hash] documented `sort`, `page` and `per_page` query parameters
       # @param account_id_override [String, nil]
-      # @return [Hash{Symbol=>Array,Hash}] `{ data: [assignment, ...], meta: {..} | nil }`
+      # @return [Hash{Symbol=>Array,Hash}] `{ data: [assignment, ...], meta: {..} }`; the `meta` key is
+      #   left out, not nil, when the response carries no pagination headers
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
@@ -419,7 +395,8 @@ module Assinafy
       # @param payload     [Hash]
       # @return [Hash] the assignment object (resource, id, method, expires_at, message, signers[],
       #   items[], summary{signer_count, completed_count, signers[]}, signing_urls[], copy_receivers[])
-      # @raise [Assinafy::ApiError] on an unsuccessful API response
+      # @raise [Assinafy::ApiError] on an unsuccessful API response; `429` (`FreePlanEmailLimit`, with
+      #   Retry-After) once a free plan reaches its daily signer email limit
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       # @see POST /documents/{documentId}/assignments
@@ -446,7 +423,7 @@ module Assinafy
       #   #     "display_settings" => [], "value" => nil, "completed" => false }],
       #   #   "summary" => { "signer_count" => 1, "completed_count" => 0, "signers" => [{ ... }] },
       #   #   "signing_urls" => [{ "signer_id" => "signer-id",
-      #   #     "url" => "https://app-sandbox.assinafy.com.br/sign/document-id?email=signer%40example.com" }]
+      #   #     "url" => "https://app.assinafy.com.br/sign/document-id?email=signer%40example.com" }]
       #   # } # ... (see docs for full shape)
       def create(document_id, payload)
         doc_id = require_id(document_id, 'Document ID')
@@ -460,7 +437,6 @@ module Assinafy
       end
 
       # Schedule an assignment without creating or charging it now. Requires documents:write.
-      # Available on staging; the environment must publish scheduled sends.
       # @param document_id [String]
       # @param payload [Hash] the same assignment payload as create, including sign_as when needed
       # @param send_at [String, Integer] from one hour to 90 days ahead; absent offset means UTC
@@ -476,6 +452,7 @@ module Assinafy
       #   # => { 'resource' => 'scheduled_send', 'id' => 'send-id', 'type' => 'assignment',
       #   #      'document_ids' => ['document-id'], 'status' => 'pending', 'send_at' => '2026-12-01T12:00:00Z',
       #   #      'assignment_id' => nil, 'envelope_id' => nil, 'failure_reason' => nil,
+      #   #      'next_attempt_at' => nil,
       #   #      'created_at' => '2026-12-01T10:00:00Z', 'processed_at' => nil }
       def schedule(document_id, payload, send_at:)
         id = require_id(document_id, 'Document ID')
@@ -577,13 +554,9 @@ module Assinafy
       #   # (no request body)
       #   # => { "is_sent" => true, "document_id" => "document-id", "signer_id" => "signer-id" }
       def resend_notification(document_id, assignment_id, signer_id)
-        doc_id = require_id(document_id, 'Document ID')
-        asg_id = require_id(assignment_id, 'Assignment ID')
-        sid    = require_id(signer_id, 'Signer ID')
+        path = signer_path(document_id, assignment_id, signer_id)
 
-        call('Failed to resend signer notification') do
-          http_put("documents/#{doc_id}/assignments/#{asg_id}/signers/#{sid}/resend")
-        end
+        call('Failed to resend signer notification') { http_put("#{path}/resend") }
       end
 
       # Estimate the credit cost of resending the notification to a signer.
@@ -608,13 +581,9 @@ module Assinafy
       #   #   "has_sufficient_credits" => true
       #   # }
       def estimate_resend_cost(document_id, assignment_id, signer_id)
-        doc_id = require_id(document_id, 'Document ID')
-        asg_id = require_id(assignment_id, 'Assignment ID')
-        sid    = require_id(signer_id, 'Signer ID')
+        path = signer_path(document_id, assignment_id, signer_id)
 
-        call('Failed to estimate resend cost') do
-          http_post("documents/#{doc_id}/assignments/#{asg_id}/signers/#{sid}/estimate-resend-cost")
-        end
+        call('Failed to estimate resend cost') { http_post("#{path}/estimate-resend-cost") }
       end
 
       # Read the account review of a signer's biometric identity verification.
@@ -642,7 +611,7 @@ module Assinafy
       #   #      'ruleset_version' => '2026-10-12.2', 'evidence_sha256' => 'sha256-placeholder',
       #   #      'reviewed_by' => nil, 'reviewed_at' => nil, 'review_note' => nil, 'completed_at' => nil }
       def identity_review(document_id, assignment_id, signer_id)
-        path = identity_review_path(document_id, assignment_id, signer_id)
+        path = "#{signer_path(document_id, assignment_id, signer_id)}/identity-verification"
 
         call('Failed to fetch signer identity review') { http_get(path) }
       end
@@ -658,15 +627,14 @@ module Assinafy
       # @raise [Assinafy::ApiError] on failure; 404 after a decision or when evidence is unavailable
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid IDs or image name
-      # @see GET /documents/{document}/assignments/{assignment}/signers/{signer}/identity-verification/images/{name}
+      # @see GET
+      #   /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/images/{name}
       # @example Read the face image (no request body; workspace credentials)
       #   client.assignments.identity_review_image('document-id', 'assignment-id', 'signer-id', 'face')
       #   # => "\x89PNG\r\n\x1A\n..." # binary String
       def identity_review_image(document_id, assignment_id, signer_id, name)
-        path = identity_review_path(document_id, assignment_id, signer_id)
-        unless IDENTITY_REVIEW_IMAGES.include?(name)
-          raise ValidationError.new("Image name must be one of: #{IDENTITY_REVIEW_IMAGES.join(', ')}")
-        end
+        path = "#{signer_path(document_id, assignment_id, signer_id)}/identity-verification"
+        require_one_of(name, IDENTITY_REVIEW_IMAGES, 'Image name')
 
         call_binary('Failed to download signer identity review image') { http_get("#{path}/images/#{name}") }
       end
@@ -693,10 +661,8 @@ module Assinafy
       #   #    'reviewed_by' => { 'id' => 'user-id', 'name' => 'Example Reviewer' },
       #   #    'reviewed_at' => '2026-10-16T12:00:00Z', 'review_note' => 'Identity checked'
       def decide_identity_review(document_id, assignment_id, signer_id, decision:, note: nil)
-        path = identity_review_path(document_id, assignment_id, signer_id)
-        unless %w[Approved Rejected].include?(decision)
-          raise ValidationError.new('Decision must be Approved or Rejected')
-        end
+        path = "#{signer_path(document_id, assignment_id, signer_id)}/identity-verification"
+        require_one_of(decision, %w[Approved Rejected], 'Decision')
         unless note.nil? || (note.is_a?(String) && note.length <= 2000)
           raise ValidationError.new('Review note must be a String of at most 2000 characters')
         end
@@ -721,13 +687,9 @@ module Assinafy
       #   # => { 'url' => 'https://app.assinafy.com.br/embed/session-token',
       #   #      'expires_at' => '2026-11-11T12:05:00Z' }
       def create_embed_session(document_id, assignment_id, signer_id)
-        doc_id = require_id(document_id, 'Document ID')
-        asg_id = require_id(assignment_id, 'Assignment ID')
-        sid = require_id(signer_id, 'Signer ID')
+        path = signer_path(document_id, assignment_id, signer_id)
 
-        call('Failed to create embed session') do
-          http_post("documents/#{doc_id}/assignments/#{asg_id}/signers/#{sid}/embed-sessions")
-        end
+        call('Failed to create embed session') { http_post("#{path}/embed-sessions") }
       end
 
       # Exchange the token on Assinafy's embed page. Integrations normally load the session URL instead.
@@ -780,12 +742,21 @@ module Assinafy
       #   #                    "thumbnail" => "https://.../thumbnail" },
       #   #   "is_closed" => false, "signing_url" => "%ui_base_url%/sign/doc1",
       #   #   "decline_reason" => nil, "declined_by" => nil,
+      #   #   "is_signer_access_closed" => false,
+      #   #   "certified_copy" => { "available" => false, "notification_method" => "Email",
+      #   #                         "resends_left" => nil },
       #   #   "current_signer" => { "id" => "signer-id", "full_name" => "Signer Name",
-      #   #     "email" => "signer@example.com", "has_accepted_terms" => false,
+      #   #     "email" => "signer@example.com", "has_accepted_terms" => false, "completed" => false,
       #   #     "verification_method" => "Email", "notification_methods" => ["Email"] },
       #   #   "assignment" => { "id" => "1", "method" => "virtual", "expires_at" => nil,
       #   #     "items" => [{ "id" => "assignment-item-id", "field" => { "type" => "virtual" }, ... }] }
       #   # } # ... (see docs for full shape)
+      #   # Once the signer's access has closed, only the status remains:
+      #   # => { "id" => "document-id", "name" => "my_document.pdf", "status" => "certificated",
+      #   #      "is_signer_access_closed" => true,
+      #   #      "certified_copy" => { "available" => true, "notification_method" => "Email",
+      #   #                            "resends_left" => nil },
+      #   #      "current_signer" => { "completed" => true } }
       def signer_document(signer_access_code:, has_accepted_terms: nil, expand: nil, document_id: nil)
         access_code = require_signer_access_code(signer_access_code)
         accepted = has_accepted_terms.nil? ? nil : require_boolean(has_accepted_terms, 'has_accepted_terms')
@@ -812,7 +783,7 @@ module Assinafy
       # @param assignment_id      [String]
       # @param items              [Array<Hash>] [] for virtual; the API validates required collect values
       # @param signer_access_code [String]
-      # @return [Hash] signing result; staging returns the signer's assignment with only their items,
+      # @return [Hash] signing result: the signer's assignment with only their items,
       #   without signing URLs or other parties' contact details and government IDs
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
@@ -905,11 +876,11 @@ module Assinafy
 
       private
 
-      def identity_review_path(document_id, assignment_id, signer_id)
+      def signer_path(document_id, assignment_id, signer_id)
         doc_id = require_id(document_id, 'Document ID')
         asg_id = require_id(assignment_id, 'Assignment ID')
         sid    = require_id(signer_id, 'Signer ID')
-        "documents/#{doc_id}/assignments/#{asg_id}/signers/#{sid}/identity-verification"
+        "documents/#{doc_id}/assignments/#{asg_id}/signers/#{sid}"
       end
 
       def normalise_sign_item(item)

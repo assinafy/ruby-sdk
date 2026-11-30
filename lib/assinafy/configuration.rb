@@ -24,8 +24,9 @@ module Assinafy
   class Configuration
     # Default base URL (production v1 API).
     DEFAULT_BASE_URL = 'https://api.assinafy.com.br/v1'
-    # Default Faraday open/read timeout, in seconds.
-    DEFAULT_TIMEOUT  = 30
+    # Default Faraday open/read timeout, in seconds. It exceeds the 30 seconds a certificated
+    # page or thumbnail render may hold a response before answering 503 with Retry-After.
+    DEFAULT_TIMEOUT  = 60
     # Schemes accepted for {#base_url}. Credentials are attached to every request
     # sent to this host, so anything that is not absolute HTTP(S) is rejected.
     BASE_URL_SCHEMES = %w[http https].freeze
@@ -33,7 +34,7 @@ module Assinafy
     # @!attribute [rw] api_key
     #   @return [String, nil] sent as `X-Api-Key`
     # @!attribute [rw] token
-    #   @return [String, nil] session or OAuth bearer token (used when `api_key` is blank)
+    #   @return [String, nil] OAuth access token (used when `api_key` is blank)
     # @!attribute [rw] account_id
     #   @return [String, nil] default workspace ID
     # @!attribute [rw] base_url
@@ -48,11 +49,11 @@ module Assinafy
     attr_reader :base_url, :timeout
 
     # Build a configuration directly from keyword arguments. Prefer passing
-    # `api_key` (the documented `X-Api-Key` mechanism); `token` is the session/OAuth
+    # `api_key` (the documented `X-Api-Key` mechanism); `token` is the OAuth
     # bearer fallback. `base_url` has its trailing slash stripped on assignment.
     #
     # @param api_key [String, nil] sent as the `X-Api-Key` header
-    # @param token [String, nil] session or OAuth bearer token (used only when `api_key` is blank)
+    # @param token [String, nil] OAuth access token (used only when `api_key` is blank)
     # @param account_id [String, nil] default workspace account ID
     # @param base_url [String] API base URL (trailing slash is stripped)
     # @param webhook_secret [String, nil] secret for {Support::WebhookVerifier}
@@ -65,7 +66,7 @@ module Assinafy
     #     account_id: 'account_example'
     #   )
     #   config.base_url     # => "https://api.assinafy.com.br/v1"
-    #   config.timeout      # => 30
+    #   config.timeout      # => 60
     #   config.auth_headers # => { "X-Api-Key" => "example_api_key" }
     #
     # @example Trailing slash on base_url is stripped
@@ -117,7 +118,7 @@ module Assinafy
         account_id:     h['account_id'],
         base_url:       h.key?('base_url') ? h['base_url'] : DEFAULT_BASE_URL,
         webhook_secret: h['webhook_secret'],
-        timeout:        h.key?('timeout') ? h['timeout'] : DEFAULT_TIMEOUT,
+        timeout:        h['timeout'],
         logger:         h['logger']
       )
     end

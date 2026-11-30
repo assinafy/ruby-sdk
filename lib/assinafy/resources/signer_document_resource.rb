@@ -11,7 +11,7 @@ module Assinafy
     # - {#list} and {#search} authenticate as the signer: they require the access
     #   code and never send workspace credentials. The same routes also accept
     #   workspace credentials; use {#list_as_workspace} / {#search_as_workspace} for that.
-    # - {#download} only needs the document/artifact IDs.
+    # - {#download} requires the signer access code and serves only the original.
     #
     # See https://api.assinafy.com.br/v1/docs#signer for the full
     # documentation of these endpoints.
@@ -46,12 +46,21 @@ module Assinafy
       #   #   "declined_by"    => nil,
       #   #   "created_at"     => "2023-07-21T13:43:17Z",
       #   #   "updated_at"     => "2023-07-21T13:43:17Z",
+      #   #   "is_signer_access_closed" => false,
+      #   #   "certified_copy" => { "available" => false, "notification_method" => "Email",
+      #   #                         "resends_left" => nil },
       #   #   "current_signer" => { "id" => "signer-id", "full_name" => "Signer Name",
-      #   #                         "email" => "signer@example.com",
+      #   #                         "email" => "signer@example.com", "completed" => false,
       #   #                         "verification_method" => "Email", "notification_methods" => ["Email"] },
       #   #   "assignment"     => { "id" => "1", "method" => "virtual", "items" => [{ ... }] }
       #   #   # ... (see docs for full shape)
       #   # }
+      #   # Once the signer's access has closed, only the status remains:
+      #   # => { "id" => "document-id", "name" => "my_document.pdf", "status" => "certificated",
+      #   #      "is_signer_access_closed" => true,
+      #   #      "certified_copy" => { "available" => true, "notification_method" => "Email",
+      #   #                            "resends_left" => nil },
+      #   #      "current_signer" => { "completed" => true } }
       def current(signer_id, signer_access_code:, expand: nil)
         sid         = require_id(signer_id, 'Signer ID')
         access_code = require_signer_access_code(signer_access_code)
@@ -69,7 +78,8 @@ module Assinafy
       # authenticated with the signer access code only (no workspace credentials).
       #
       # @param signer_id          [String]
-      # @param params             [Hash] documented `page` and `per_page` query parameters
+      # @param params             [Hash] documented `page`, `per_page` and `envelope_id` (only the members
+      #   of this envelope) query parameters
       # @param signer_access_code [String] required; may also be given as `params[:signer_access_code]`
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { current_page:, per_page:, total:, last_page: } }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -113,7 +123,8 @@ module Assinafy
       # instead of the signer access code. Same response as {#list}.
       #
       # @param signer_id [String]
-      # @param params    [Hash] documented `page` and `per_page` query parameters
+      # @param params    [Hash] documented `page`, `per_page` and `envelope_id` (only the members of this
+      #   envelope) query parameters
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { current_page:, per_page:, total:, last_page: } }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
@@ -137,7 +148,8 @@ module Assinafy
       #
       # @param signer_id          [String]
       # @param query              [String, nil] optional free-text search term; nil omits `search`
-      # @param params             [Hash] optional deployment-specific query parameters
+      # @param params             [Hash] optional query parameters, such as `envelope_id` (only the members
+      #   of this envelope)
       # @param signer_access_code [String] required; may also be given as `params[:signer_access_code]`
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: {..} | nil }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -165,7 +177,7 @@ module Assinafy
 
         call_list('Failed to search signer documents') do
           http_get("signers/#{sid}/documents/search",
-                   filters.merge(search: query, signer_access_code: access_code),
+                   filters.merge({ search: query, signer_access_code: access_code }.compact),
                    workspace_auth: false)
         end
       end
@@ -175,7 +187,8 @@ module Assinafy
       #
       # @param signer_id [String]
       # @param query     [String, nil] optional free-text search term; nil omits `search`
-      # @param params    [Hash] optional deployment-specific query parameters
+      # @param params    [Hash] optional query parameters, such as `envelope_id` (only the members of this
+      #   envelope)
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: {..} | nil }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
@@ -190,7 +203,7 @@ module Assinafy
         require_string(query, 'Search query') unless query.nil?
 
         call_list('Failed to search signer documents') do
-          http_get("signers/#{sid}/documents/search", workspace_query(params).merge(search: query))
+          http_get("signers/#{sid}/documents/search", workspace_query(params).merge({ search: query }.compact))
         end
       end
 
@@ -259,7 +272,7 @@ module Assinafy
       #
       # @param signer_id [String]
       # @param document_id [String]
-      # @param artifact_name [String] original; other names are passed to the API for compatibility
+      # @param artifact_name [String] only `original` is served to a signer
       # @param signer_access_code [String] required; no workspace credentials are transmitted
       # @return [String] binary PDF bytes
       # @raise [Assinafy::ValidationError] on invalid IDs, artifact or access code
@@ -270,13 +283,10 @@ module Assinafy
       #   client.signer_documents.download('signer-id', 'document-id', signer_access_code: 'access-code')
       #   # GET /signers/signer-id/documents/document-id/download/original?signer-access-code=access-code
       #   # => "%PDF-1.7..." # binary String
-      def download(signer_id, document_id, artifact_name = 'original', signer_access_code: nil)
+      def download(signer_id, document_id, artifact_name = 'original', signer_access_code:)
         sid = require_id(signer_id, 'Signer ID')
         did = require_id(document_id, 'Document ID')
-        art = require_id(artifact_name, 'Artifact name')
-        unless DocumentResource::ARTIFACT_TYPES.include?(art)
-          raise ValidationError.new('Invalid artifact type', { artifact_name: artifact_name })
-        end
+        art = require_one_of(artifact_name, %w[original], 'artifact')
 
         code = require_signer_access_code(signer_access_code)
 

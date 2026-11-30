@@ -16,9 +16,7 @@ module Assinafy
       #   #      'message' => nil, 'counts' => nil, 'signing_urls' => [], 'created_at' => '2026-11-11T12:00:00Z' }] }
       def list(params = {}, account_id_override = nil)
         query = query_params(params)
-        if query.key?('status') && !%w[open closed].include?(query['status'])
-          raise ValidationError.new('status must be open or closed')
-        end
+        require_one_of(query['status'], %w[open closed], 'status') if query.key?('status')
         if query.key?('search') && !query['search'].is_a?(String)
           raise ValidationError.new('search must be a String')
         end
@@ -31,7 +29,8 @@ module Assinafy
       # @param idempotency_key [String, nil] reuse after a lost response to avoid creating or charging twice
       # @return [Hash] DocumentEnvelope; notification failure does not undo creation
       # @raise [ValidationError] on invalid payload, key or IDs
-      # @raise [ApiError, NetworkError] on API or transport failure
+      # @raise [ApiError, NetworkError] on API or transport failure; `429` (`FreePlanEmailLimit`, with
+      #   Retry-After) once a free plan reaches its daily signer email limit
       # @see POST /accounts/{accountId}/envelopes
       # @example
       #   client.envelopes.create({ name: 'Contract', signers: [{ id: 'signer-id' }],
@@ -61,7 +60,9 @@ module Assinafy
       #     documents: [{ id: 'document-id', signer_ids: ['signer-id'] }])
       #   # POST body: { "name": "Contract", "signers": [{ "id": "signer-id" }],
       #   #   "documents": [{ "id": "document-id", "signer_ids": ["signer-id"] }] }
-      #   # => { 'total_credits' => 0, 'has_sufficient_resources' => true, 'breakdown' => [] }
+      #   # => { 'documents' => 1, 'credits' => 0, 'needs_extra_document' => false, 'extra_document_cost' => 0,
+      #   #      'total_credits' => 0, 'breakdown' => [], 'document_balance' => 62, 'credit_balance' => 0,
+      #   #      'has_sufficient_resources' => true, 'blocking_reason' => nil, 'message' => nil }
       def estimate_cost(payload, account_id_override = nil)
         body = create_payload(payload)
         path = "#{envelopes_path(account_id_override)}/estimate-cost"
@@ -69,7 +70,7 @@ module Assinafy
       end
 
       # Schedule an envelope; no invitations or charges occur until it is sent. Requires documents:write.
-      # Available on staging; the environment must publish scheduled sends. No idempotency header is supported.
+      # No idempotency header is supported.
       # @param payload [Hash] the same EnvelopeCreateRequest as create
       # @param account_id_override [String, nil]
       # @param send_at [String, Integer] from one hour to 90 days ahead; absent offset means UTC
@@ -85,7 +86,7 @@ module Assinafy
       #   # => { 'resource' => 'scheduled_send', 'id' => 'send-id', 'type' => 'envelope',
       #   #      'document_ids' => ['document-id'], 'status' => 'pending', 'send_at' => '2026-12-01T12:00:00Z',
       #   #      'assignment_id' => nil, 'envelope_id' => nil, 'failure_reason' => nil,
-      #   #      'created_at' => '2026-12-01T10:00:00Z', 'processed_at' => nil }
+      #   #      'next_attempt_at' => nil, 'created_at' => '2026-12-01T10:00:00Z', 'processed_at' => nil }
       def schedule(payload, account_id_override = nil, send_at:)
         time = ScheduledSendResource.require_send_at(send_at)
         raw = body_params(require_payload(payload))
@@ -181,10 +182,7 @@ module Assinafy
       #   client.envelopes.download('envelope-id', 'original')
       #   # GET .../envelopes/envelope-id/download/original; no body; => binary ZIP bytes
       def download(envelope_id, artifact = 'certificated', account_id_override = nil)
-        unless DocumentResource::ARTIFACT_TYPES.include?(artifact)
-          raise ValidationError.new("artifact must be one of: #{DocumentResource::ARTIFACT_TYPES.join(', ')}")
-        end
-
+        require_one_of(artifact, DocumentResource::ARTIFACT_TYPES, 'artifact')
         path = "#{envelope_path(envelope_id, account_id_override)}/download/#{artifact}"
         call_binary('Failed to download envelope') { http_get(path) }
       end
@@ -220,7 +218,7 @@ module Assinafy
         call('Failed to resend envelope invitation') { http_put(path) }
       end
 
-      # Estimate one reminder for the whole envelope without sending or charging. Available on staging.
+      # Estimate one reminder for the whole envelope without sending or charging.
       # @param envelope_id [String]
       # @param signer_id [String]
       # @param account_id_override [String, nil]

@@ -33,7 +33,7 @@ RSpec.describe Assinafy::Resources::BaseResource do
 
       def pdf(value)
         buffer, file_name = read_source(value)
-        validate_pdf_source!(buffer, file_name)
+        validate_document_source!(buffer, file_name)
       end
 
       def default_account
@@ -168,15 +168,6 @@ RSpec.describe Assinafy::Resources::BaseResource do
   end
 
   describe 'request authentication' do
-    it 'sets the exact versioned SDK User-Agent on directly constructed resources' do
-      connection.headers['User-Agent'] = 'custom-agent'
-
-      resource
-
-      expect(connection.headers['User-Agent']).to eq("Assinafy-Ruby-SDK/v#{Assinafy::VERSION}")
-      expect(connection.headers['User-Agent']).to eq(Assinafy::USER_AGENT)
-    end
-
     it 'restores the SDK User-Agent before every resource request' do
       stub_request(:get, "#{base_url}/array")
         .with(headers: { 'User-Agent' => Assinafy::USER_AGENT })
@@ -204,6 +195,18 @@ RSpec.describe Assinafy::Resources::BaseResource do
       account.replace('account-changed')
 
       expect(configured.default_account).to eq('account-original')
+    end
+  end
+
+  describe 'unexpected failures' do
+    it 'wraps other Faraday errors and lets programming errors propagate unchanged' do
+      stub_request(:get, "#{base_url}/items").to_raise(Faraday::ParsingError.new('bad body'))
+      expect { resource.list }.to raise_error(Assinafy::Error, /bad body/) { |error|
+        expect(error.context).to include(cause: 'Faraday::ParsingError')
+      }
+
+      stub_request(:get, "#{base_url}/items").to_raise(NoMethodError.new('defect'))
+      expect { resource.list }.to raise_error(NoMethodError, 'defect')
     end
   end
 

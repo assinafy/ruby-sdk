@@ -4,10 +4,6 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
   let(:base_url) { 'https://api.assinafy.com.br/v1' }
   let(:connection) { build_test_connection(base_url) }
 
-  def without_workspace_auth?(request)
-    !request.headers.key?('X-Api-Key') && !request.headers.key?('Authorization')
-  end
-
   describe '#list' do
     it 'GETs /assignments with the camelCase accountId query param' do
       resource = described_class.new(connection, 'acc')
@@ -85,10 +81,20 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
       expect(body['entries']).to eq(Assinafy::Utils.body_params({ entries: entries })['entries'])
     end
 
+    it 'accepts a collect page without fields when every signer owns one elsewhere' do
+      field = { signer_id: 's1', field_id: 'field',
+                display_settings: { left: 0, top: 0, width: 100, height: 40, fontSize: 16 } }
+      entries = [{ page_id: 'page-1', fields: [] }, { page_id: 'page-2', fields: [field] }]
+
+      body = described_class.build_payload(method: 'collect', signers: ['s1'], entries: entries)
+
+      expect(body['entries'].map { |entry| entry['fields'].length }).to eq([0, 1])
+    end
+
     it 'rejects malformed collect fields and missing signer placements before sending' do
       display = { left: 0, top: 0, width: 100, height: 40, fontSize: 16 }
       field = { signer_id: 's1', field_id: 'field', display_settings: display }
-      invalid = [nil, [], [{}], [{ page_id: 'page', fields: [] }],
+      invalid = [nil, [], [{}], [{ page_id: 'page', fields: [] }], [{ page_id: 'page', fields: nil }],
                  [{ page_id: 'page', fields: [field.merge(signer_id: 'other')] }],
                  [{ page_id: 'page', fields: [field.merge(display_settings: display.merge(width: 0))] }]]
       invalid.each do |entries|
@@ -688,8 +694,13 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
       expect(body).to include('max_total_credits' => 0, 'signers' => [{ 'id' => 'signer', 'embedded' => false }])
     end
 
+    it 'treats a nil embedded flag as left out' do
+      body = described_class.build_payload(signers: [{ id: 'signer', embedded: nil }])
+      expect(body['signers']).to eq([{ 'id' => 'signer' }])
+    end
+
     it 'rejects non-boolean embedded flags and unsupported embedded verification' do
-      [nil, 'true', 1].each do |flag|
+      ['true', 1].each do |flag|
         expect { described_class.build_payload(signers: [{ id: 'signer', embedded: flag }]) }
           .to raise_error(Assinafy::ValidationError, /embedded/)
       end

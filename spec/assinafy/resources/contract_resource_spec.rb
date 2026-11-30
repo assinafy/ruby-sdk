@@ -30,10 +30,17 @@ RSpec.describe Assinafy::Resources::ContractResource do
       expect(result).to eq(data: [contract], meta: { current_page: 1, per_page: 20, total: 1, last_page: 1 })
     end
 
+    it 'leaves the page size ceiling to the API' do
+      stub_request(:get, "#{base_url}/accounts/acc/contracts").with(query: { 'per-page' => '500' })
+                                                              .to_return(api_envelope([]))
+
+      expect(resource.list(per_page: 500)).to eq(data: [])
+    end
+
     it 'rejects unknown, mistyped, and invalid filters before a request' do
       invalid = [
         { status: ['unknown'] }, { ending_within_days: -1 }, { sort: 'name' },
-        { expand: 'assignment' }, { end_date_from: '2026-02-30' }, { per_page: 101 }, { unknown: true }
+        { expand: 'assignment' }, { end_date_from: '2026-02-30' }, { per_page: 0 }, { unknown: true }
       ]
 
       invalid.each do |filters|
@@ -41,6 +48,10 @@ RSpec.describe Assinafy::Resources::ContractResource do
       end
       expect(a_request(:get, "#{base_url}/accounts/acc/contracts")).not_to have_been_made
     end
+  end
+
+  def no_contract_terms
+    json_response({ status: 404, code: 'NoContractTerms', message: 'No contract terms.' }, status: 404)
   end
 
   describe '#get' do
@@ -51,13 +62,27 @@ RSpec.describe Assinafy::Resources::ContractResource do
     end
 
     it 'returns nil when the document has no contract terms' do
-      stub_request(:get, contract_url).to_return(json_response({ status: 404, message: 'No contract' }, status: 404))
+      stub_request(:get, contract_url).to_return(no_contract_terms)
 
       expect(resource.get('doc-1')).to be_nil
+    end
+
+    it 'raises when the document itself is not found' do
+      stub_request(:get, contract_url)
+        .to_return(json_response({ status: 404, message: 'Document not found.' }, status: 404))
+
+      expect { resource.get('doc-1') }.to raise_error(Assinafy::ApiError) { |e| expect(e.status_code).to eq(404) }
     end
   end
 
   describe '#update' do
+    it 'sends metadata keys untouched' do
+      metadata = { 'verification_code' => 'abc', 'signer_access_code' => 'def' }
+      stub_request(:put, contract_url).with(body: { 'metadata' => metadata }.to_json).to_return(api_envelope(contract))
+
+      expect(resource.update('doc-1', metadata: metadata)).to eq(contract)
+    end
+
     it 'preserves explicit nulls and nested payload keys' do
       stub_request(:put, contract_url)
         .with(body: {
@@ -107,6 +132,15 @@ RSpec.describe Assinafy::Resources::ContractResource do
         .to_return(api_envelope(contract.merge('amendments' => [{ 'document_id' => 'amendment-1' }])))
 
       expect(resource.related('doc-1')['amendments'].first['document_id']).to eq('amendment-1')
+    end
+
+    it 'returns nil without contract terms and raises for an unknown document' do
+      stub_request(:get, "#{contract_url}/related")
+        .to_return(no_contract_terms,
+                   json_response({ status: 404, message: 'Document not found.' }, status: 404))
+
+      expect(resource.related('doc-1')).to be_nil
+      expect { resource.related('doc-1') }.to raise_error(Assinafy::ApiError, /Document not found/)
     end
   end
 

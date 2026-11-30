@@ -9,17 +9,13 @@ RSpec.describe Assinafy::Resources::SignerResource do
   end
   let(:resource) { described_class.new(connection, 'test-account') }
 
-  def workspace_auth_absent?(request)
-    !request.headers.key?('X-Api-Key') && !request.headers.key?('Authorization')
-  end
-
   describe 'biometric identity verification' do
     let(:url) { "#{base_url}/signers/identity-verification" }
 
     it 'reads nullable state using only the signer query credential' do
       state = { 'can_start' => true, 'status' => nil, 'url' => nil, 'expires_at' => nil, 'completed_at' => nil }
       stub_request(:get, url).with(query: { 'signer-access-code' => 'code' }) do |request|
-        workspace_auth_absent?(request)
+        without_workspace_auth?(request)
       end.to_return(api_envelope(state))
 
       expect(resource.identity_verification(signer_access_code: 'code')).to eq(state)
@@ -30,7 +26,7 @@ RSpec.describe Assinafy::Resources::SignerResource do
                   'expires_at' => nil }
       stub_request(:post, url)
         .with(query: { 'signer-access-code' => 'code' }, body: { 'consent' => true }) do |request|
-          workspace_auth_absent?(request)
+          without_workspace_auth?(request)
         end.to_return(api_envelope(session))
 
       expect(resource.start_identity_verification(consent: true, signer_access_code: 'code')).to eq(session)
@@ -208,7 +204,7 @@ RSpec.describe Assinafy::Resources::SignerResource do
       expect(
         a_request(:get, "#{base_url}/signers/self")
           .with(query: hash_including('signer-access-code' => 'code')) do |request|
-            workspace_auth_absent?(request)
+            without_workspace_auth?(request)
           end
       ).to have_been_made
       expect(result['id']).to eq('signer')
@@ -235,7 +231,7 @@ RSpec.describe Assinafy::Resources::SignerResource do
       expect(
         a_request(:put, "#{base_url}/signers/accept-terms")
           .with(query: hash_including('signer-access-code' => 'code')) do |request|
-            request.body.to_s.empty? && workspace_auth_absent?(request)
+            request.body.to_s.empty? && without_workspace_auth?(request)
           end
       ).to have_been_made
     end
@@ -261,7 +257,7 @@ RSpec.describe Assinafy::Resources::SignerResource do
       expect(
         a_request(:post, "#{base_url}/verify")
           .with(query: hash_including('signer-access-code' => 'code'),
-                body:  { 'verification-code' => '123456' }) { |request| workspace_auth_absent?(request) }
+                body:  { 'verification-code' => '123456' }) { |request| without_workspace_auth?(request) }
       ).to have_been_made
     end
 
@@ -298,7 +294,7 @@ RSpec.describe Assinafy::Resources::SignerResource do
           .with(
             query: hash_including('signer-access-code' => 'code'),
             body:  hash_including('has_accepted_terms' => true)
-          ) { |request| workspace_auth_absent?(request) }
+          ) { |request| without_workspace_auth?(request) }
       ).to have_been_made
     end
 
@@ -311,8 +307,18 @@ RSpec.describe Assinafy::Resources::SignerResource do
       expect(a_request(:put, "#{base_url}/documents/doc/signers/confirm-data")).not_to have_been_made
     end
 
+    it 'sends only the fields the API reads, resolving the phone alias' do
+      stub_request(:put, "#{base_url}/documents/doc/signers/confirm-data")
+        .with(query: { 'signer-access-code' => 'code' },
+              body:  { 'email' => 'signer@example.com', 'whatsapp_phone_number' => '+5511999999999' }.to_json)
+        .to_return(json_response({ 'status' => 200, 'message' => 'Confirmed' }))
+
+      payload = { full_name: 123, government_id: false, email: 'signer@example.com', phone: '+5511999999999' }
+      expect(resource.confirm_data('doc', payload, signer_access_code: 'code')).to be_nil
+    end
+
     it 'rejects malformed documented fields before sending a request' do
-      [{ full_name: 123 }, { email: 'invalid' }, { government_id: false }].each do |payload|
+      [{ whatsapp_phone_number: 123 }, { email: 'invalid' }, { has_accepted_terms: 'yes' }].each do |payload|
         expect { resource.confirm_data('doc', payload, signer_access_code: 'code') }
           .to raise_error(Assinafy::ValidationError)
       end
@@ -335,8 +341,20 @@ RSpec.describe Assinafy::Resources::SignerResource do
             query:   hash_including('signer-access-code' => 'code', 'type' => 'signature'),
             body:    'rawbytes',
             headers: { 'Content-Type' => 'image/png' }
-          ) { |request| workspace_auth_absent?(request) }
+          ) { |request| without_workspace_auth?(request) }
       ).to have_been_made
+      expect(result).to eq([])
+    end
+
+    it 'posts JPEG bytes untouched with their content type' do
+      jpeg = "\xFF\xD8\xFF\xE0binary".b
+      stub_request(:post, "#{base_url}/signature")
+        .with(query: { 'signer-access-code' => 'code', 'type' => 'initial' }, body: jpeg,
+              headers: { 'Content-Type' => 'image/jpeg' }) { |request| without_workspace_auth?(request) }
+        .to_return(api_envelope([]))
+
+      result = resource.upload_signature(jpeg, signer_access_code: 'code', type: 'initial', content_type: 'image/jpeg')
+
       expect(result).to eq([])
     end
 
@@ -368,8 +386,8 @@ RSpec.describe Assinafy::Resources::SignerResource do
 
     it 'rejects unsupported content types and non-boolean reuse values before sending a request' do
       expect do
-        resource.upload_signature('rawbytes', signer_access_code: 'code', content_type: 'image/jpeg')
-      end.to raise_error(Assinafy::ValidationError, %r{image/png})
+        resource.upload_signature('rawbytes', signer_access_code: 'code', content_type: 'image/gif')
+      end.to raise_error(Assinafy::ValidationError, %r{image/png, image/jpeg})
       expect do
         resource.upload_signature('rawbytes', signer_access_code: 'code', reuse: 'true')
       end.to raise_error(Assinafy::ValidationError, /reuse/)
@@ -389,7 +407,7 @@ RSpec.describe Assinafy::Resources::SignerResource do
       expect(
         a_request(:get, "#{base_url}/signature/initial")
           .with(query: hash_including('signer-access-code' => 'code')) do |request|
-            workspace_auth_absent?(request)
+            without_workspace_auth?(request)
           end
       ).to have_been_made
       expect(result).to eq('PNGBYTES')
@@ -552,10 +570,10 @@ RSpec.describe Assinafy::Resources::SignerResource do
 
     it 'fetches theme and binary logo with signer-only authentication' do
       stub_request(:get, "#{base_url}/sign/theme").with(query: { 'signer-access-code' => 'code' }) do |request|
-        workspace_auth_absent?(request)
+        without_workspace_auth?(request)
       end.to_return(api_envelope({ 'account_name' => 'Example Workspace', 'logo' => nil }))
       stub_request(:get, "#{base_url}/sign/logo").with(query: { 'signer-access-code' => 'code' }) do |request|
-        workspace_auth_absent?(request)
+        without_workspace_auth?(request)
       end.to_return(status: 200, body: 'PNG', headers: { 'Content-Type' => 'image/png' })
 
       expect(resource.theme(signer_access_code: 'code')).to include('account_name' => 'Example Workspace')
@@ -570,6 +588,15 @@ RSpec.describe Assinafy::Resources::SignerResource do
       .with(body: { 'whatsapp_phone_number' => nil }).to_return(api_envelope({ id: 'signer-1' }))
 
     expect(resource.update('signer-1', phone: nil)).to eq('id' => 'signer-1')
+  end
+
+  it 'lets an explicit canonical key win over its alias on update' do
+    stub_request(:put, "#{base_url}/accounts/test-account/signers/signer-1")
+      .with(body: { 'full_name' => 'Canonical', 'whatsapp_phone_number' => nil }.to_json)
+      .to_return(api_envelope({ id: 'signer-1' }))
+
+    payload = { full_name: 'Canonical', name: 'Alias', whatsapp_phone_number: nil, phone: '+5511999999999' }
+    expect(resource.update('signer-1', payload)).to eq('id' => 'signer-1')
   end
 
   it 'clears contact fields explicitly without changing omitted fields' do

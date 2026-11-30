@@ -52,6 +52,13 @@ RSpec.describe Assinafy::Resources::AccountResource do
 
       expect(resource.update(name: 'Renamed')['name']).to eq('Renamed')
     end
+
+    it 'rejects a payload that changes nothing before the network' do
+      [{}, { name: nil }].each do |payload|
+        expect { resource.update(payload) }.to raise_error(Assinafy::ValidationError, /at least one field/)
+      end
+      expect(a_request(:put, "#{base_url}/accounts/acc")).not_to have_been_made
+    end
   end
 
   describe '#delete' do
@@ -198,7 +205,7 @@ RSpec.describe Assinafy::Resources::AccountResource do
     end
 
     it 'rejects unknown, empty, and non-boolean policy values before the network' do
-      invalid = [{}, { unknown: true }, { owners_receive_all: nil }, { events: nil },
+      invalid = [{}, { events: {} }, { unknown: true }, { owners_receive_all: nil }, { events: nil },
                  { events: { Unknown: true } }, { events: { SignerViewed: nil } }]
       invalid.each do |payload|
         expect { resource.update_notification_policy(payload) }.to raise_error(Assinafy::ValidationError)

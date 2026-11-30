@@ -7,7 +7,8 @@ module Assinafy
     # pagination header parsing, and a single `request`/`call` pipeline that
     # wraps Faraday and Assinafy errors into the SDK's own error hierarchy.
     class BaseResource
-      PATH_SEGMENT = /\A[A-Za-z0-9._~-]+\z/
+      include Validation
+
       MAX_UPLOAD_BYTES = 25 * 1024 * 1024
       STATS_GRANULARITIES = %w[monthly daily].freeze
       AUTH_HEADERS = %w[X-Api-Key Authorization].freeze
@@ -28,7 +29,6 @@ module Assinafy
       # @param logger             [Logger, nil]
       def initialize(connection, default_account_id = nil, logger = nil)
         @connection = connection
-        @connection.headers['User-Agent'] = USER_AGENT
         @default_account_id = default_account_id.is_a?(String) ? default_account_id.dup.freeze : default_account_id
         @logger             = logger || NullLogger.new
       end
@@ -37,50 +37,6 @@ module Assinafy
 
       def account_id(explicit = nil)
         require_id(explicit.nil? ? @default_account_id : explicit, 'Account ID')
-      end
-
-      # Ensure a required scalar argument is present (not nil/blank).
-      # `require_id` is kept as an intention-revealing alias for path IDs.
-      def require_present(value, name)
-        return value unless value.nil? || value.to_s.strip.empty?
-
-        raise ValidationError.new("#{name} is required")
-      end
-
-      def require_id(value, name)
-        id = require_string(value, name)
-
-        return id if PATH_SEGMENT.match?(id) && id != '.' && id != '..'
-
-        raise ValidationError.new("#{name} contains invalid characters")
-      end
-
-      def require_string(value, name, max_length: nil)
-        string = require_present(value, name)
-        raise ValidationError.new("#{name} must be a String") unless string.is_a?(String)
-        if max_length && string.length > max_length
-          raise ValidationError.new("#{name} must be at most #{max_length} characters")
-        end
-
-        string
-      end
-
-      def require_boolean(value, name)
-        return value if [true, false].include?(value)
-
-        raise ValidationError.new("#{name} must be true or false")
-      end
-
-      def require_payload(payload, name = 'Payload')
-        raise ValidationError.new("#{name} must be a Hash") unless payload.is_a?(Hash)
-
-        payload
-      end
-
-      def require_array(value, name)
-        return value if value.is_a?(Array) && !value.empty?
-
-        raise ValidationError.new("#{name} must be a non-empty Array")
       end
 
       def require_preferences(value, allowed, name = 'Notification preferences')
@@ -121,6 +77,14 @@ module Assinafy
 
       def body_params(params)
         Utils.body_params(params)
+      end
+
+      # {Utils.body_params} drops every nil; `keys` names the fields the API
+      # clears with JSON null, whose explicit nil must reach the wire.
+      def nullable_body(params, keys)
+        body = body_params(params)
+        params.each { |key, value| body[key.to_s] = nil if value.nil? && keys.include?(key.to_s) }
+        body
       end
 
       # Normalise an upload source into `[buffer, file_name]`. Shared by every
@@ -173,19 +137,23 @@ module Assinafy
         Faraday::FilePart.new(StringIO.new(buffer), content_type || mime_type_for(file_name), file_name)
       end
 
-      def validate_pdf_source!(buffer, file_name, max_bytes: nil)
-        unless file_name.downcase.end_with?('.pdf')
-          raise ValidationError.new('Only PDF files are supported', { file_name: file_name })
+      # Only a PDF is checked for its header; the other accepted formats are
+      # converted by the API, which is the authority on their structure.
+      def validate_document_source!(buffer, file_name, extensions = %w[.pdf])
+        extension = File.extname(file_name).downcase
+        unless extensions.include?(extension)
+          names = extensions.map { |ext| ext.delete('.').upcase }.join(', ')
+          raise ValidationError.new("Only #{names} files are supported", { file_name: file_name })
         end
 
-        if max_bytes && buffer.bytesize > max_bytes
+        if buffer.bytesize > MAX_UPLOAD_BYTES
           raise ValidationError.new(
-            "File size exceeds maximum allowed (#{max_bytes / (1024 * 1024)}MB)",
-            { file_size: buffer.bytesize, max_size: max_bytes }
+            "File size exceeds maximum allowed (#{MAX_UPLOAD_BYTES / (1024 * 1024)}MB)",
+            { file_size: buffer.bytesize, max_size: MAX_UPLOAD_BYTES }
           )
         end
 
-        return if buffer.byteslice(0, 1024).to_s.include?('%PDF-')
+        return if extension != '.pdf' || buffer.byteslice(0, 1024).to_s.include?('%PDF-')
 
         raise ValidationError.new('File content is not a PDF', { file_name: file_name })
       end
@@ -193,6 +161,9 @@ module Assinafy
       def mime_type_for(file_name)
         case File.extname(file_name.to_s).downcase
         when '.pdf'         then 'application/pdf'
+        when '.doc'         then 'application/msword'
+        when '.docx'        then 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        when '.odt'         then 'application/vnd.oasis.opendocument.text'
         when '.png'         then 'image/png'
         when '.jpg', '.jpeg' then 'image/jpeg'
         when '.gif'         then 'image/gif'
@@ -203,17 +174,31 @@ module Assinafy
       end
 
       def http_get(path, params = {}, workspace_auth: true)
-        @connection.get(path) do |request|
-          prepare_request(request, params, workspace_auth: workspace_auth)
-        end
+        send_request(:get, path, nil, params, workspace_auth)
       end
 
       def http_post(path, body = nil, params = {}, workspace_auth: true, headers: {})
-        @connection.post(path) do |request|
-          request.headers.update(headers)
-          prepare_request(request, params, workspace_auth: workspace_auth)
-          request.body = body unless body.nil?
-        end
+        send_request(:post, path, body, params, workspace_auth, headers)
+      end
+
+      def http_put(path, body = nil, params = {}, workspace_auth: true)
+        send_request(:put, path, body, params, workspace_auth)
+      end
+
+      def http_patch(path, body = nil, params = {}, workspace_auth: true)
+        send_request(:patch, path, body, params, workspace_auth)
+      end
+
+      def http_delete(path, params = {}, body: nil, workspace_auth: true)
+        send_request(:delete, path, body, params, workspace_auth)
+      end
+
+      # RFC 6749 §4.1.3/§6 and RFC 7009 §2.1 define token and revocation
+      # requests as form posts. The connection's JSON and multipart middleware
+      # leave a pre-encoded String body alone.
+      def http_post_form(path, form, workspace_auth: true)
+        headers = { 'Content-Type' => 'application/x-www-form-urlencoded' }
+        http_post(path, URI.encode_www_form(form), workspace_auth: workspace_auth, headers: headers)
       end
 
       def idempotency_headers(key)
@@ -232,38 +217,6 @@ module Assinafy
         raise ValidationError.new('expand must be envelope')
       end
 
-      # RFC 6749 §4.1.3/§6 and RFC 7009 §2.1 define token and revocation
-      # requests as form posts. The connection's JSON and multipart middleware
-      # leave a pre-encoded String body alone.
-      def http_post_form(path, form, workspace_auth: true)
-        @connection.post(path) do |request|
-          prepare_request(request, {}, workspace_auth: workspace_auth)
-          request.headers['Content-Type'] = 'application/x-www-form-urlencoded'
-          request.body = URI.encode_www_form(form)
-        end
-      end
-
-      def http_put(path, body = nil, params = {}, workspace_auth: true)
-        @connection.put(path) do |request|
-          prepare_request(request, params, workspace_auth: workspace_auth)
-          request.body = body unless body.nil?
-        end
-      end
-
-      def http_patch(path, body = nil, params = {}, workspace_auth: true)
-        @connection.patch(path) do |request|
-          prepare_request(request, params, workspace_auth: workspace_auth)
-          request.body = body unless body.nil?
-        end
-      end
-
-      def http_delete(path, params = {}, body: nil, workspace_auth: true)
-        @connection.delete(path) do |request|
-          prepare_request(request, params, workspace_auth: workspace_auth)
-          request.body = body unless body.nil?
-        end
-      end
-
       def prepare_request(request, params, workspace_auth:)
         request.headers['User-Agent'] = USER_AGENT
         request.params.update(query_params(params))
@@ -274,10 +227,12 @@ module Assinafy
         unwrap(request(label) { yield })
       end
 
-      def call_optional(label)
+      # `error_code` narrows "absent" to one refusal code, for routes whose
+      # other 404s mean the parent resource itself is missing.
+      def call_optional(label, error_code: nil)
         call(label) { yield }
       rescue ApiError => e
-        raise unless e.status_code == 404
+        raise unless e.status_code == 404 && (error_code.nil? || e.error_code == error_code)
 
         nil
       end
@@ -311,7 +266,6 @@ module Assinafy
       def call_list(label)
         response = request(label) { yield }
         body     = unwrap(response)
-        # @type var result: Assinafy::list_result
         result   = { data: extract_list_data(body, label, response) }
         meta     = parse_pagination_meta(response.headers)
         result[:meta] = meta if meta
@@ -320,17 +274,23 @@ module Assinafy
 
       private
 
+      def send_request(method, path, body, params, workspace_auth, headers = {})
+        @connection.run_request(method, path, nil, nil) do |request|
+          request.headers.update(headers)
+          prepare_request(request, params, workspace_auth: workspace_auth)
+          request.body = body unless body.nil?
+        end
+      end
+
+      # Only transport-layer failures are wrapped; anything else is a defect
+      # that must surface as itself rather than as an SDK error.
       def request(label)
         response = yield
-        check_status!(response, label)
+        check_status!(response)
         response
       rescue Faraday::ConnectionFailed, Faraday::TimeoutError, Faraday::SSLError => e
         raise NetworkError.new("#{label}: #{e.message}", { cause: e.class.name })
-      rescue Assinafy::Error
-        raise
-      rescue StandardError => e
-        # Preserve the original class for debugging; Ruby keeps the original
-        # exception accessible via #cause since we re-raise inside the rescue.
+      rescue Faraday::Error => e
         raise Assinafy::Error.new("#{label}: #{e.message}", { cause: e.class.name })
       end
 
@@ -338,7 +298,7 @@ module Assinafy
       # token is missing, which tells "reconnect with more scope" apart from
       # "wrong workspace or role", so it travels with the error, as do the
       # rate-limit headers a `429` needs for backing off.
-      def check_status!(response, _label)
+      def check_status!(response)
         return if (200..299).cover?(response.status)
 
         raise with_response_headers(error_class.from_response(response.status, response.body), response)
@@ -356,11 +316,11 @@ module Assinafy
         challenge = headers['www-authenticate']
         error.context[:www_authenticate] = challenge if challenge
         rate_limit = RATE_LIMIT_HEADERS.filter_map do |key, header|
-          value = to_int(headers[header])
+          value = Integer(headers[header], exception: false)
           [key, value] if value
         end.to_h
         error.context[:rate_limit] = rate_limit unless rate_limit.empty?
-        retry_after = to_int(headers['retry-after'])
+        retry_after = Integer(headers['retry-after'], exception: false)
         error.context[:retry_after] = retry_after if retry_after
         error
       end
@@ -409,18 +369,10 @@ module Assinafy
         return nil unless headers
 
         meta = PAGINATION_HEADERS.each_with_object({}) do |(key, header), acc|
-          value = to_int(headers[header])
+          value = Integer(headers[header], exception: false)
           acc[key] = value if value
         end
         meta.empty? ? nil : meta
-      end
-
-      def to_int(value)
-        return nil if value.nil?
-
-        Integer(value)
-      rescue ArgumentError, TypeError
-        nil
       end
     end
   end

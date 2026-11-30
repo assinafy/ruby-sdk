@@ -47,6 +47,13 @@ RSpec.describe Assinafy::Resources::TagResource do
       expect(a_request(:put, "#{base_url}/accounts/acc/tags/tag-1")).to have_been_made
     end
 
+    it 'sends the color without its leading #' do
+      stub_request(:put, "#{base_url}/accounts/acc/tags/tag-1").with(body: { 'color' => 'FF8800' }.to_json)
+                                                               .to_return(api_envelope({ 'id' => 'tag-1' }))
+
+      expect(resource.update('tag-1', color: '#FF8800')).to eq('id' => 'tag-1')
+    end
+
     it 'preserves nil color so callers can clear it' do
       stub_request(:put, "#{base_url}/accounts/acc/tags/tag-1")
         .to_return(api_envelope({ 'id' => 'tag-1', 'color' => nil }))

@@ -121,8 +121,8 @@ module Assinafy
         token(
           grant_type:    'authorization_code',
           client_id:     client_id,
-          code:          require_string(code, 'Authorization code'),
-          code_verifier: Assinafy::OAuth.validate_code_verifier!(code_verifier),
+          code:          code,
+          code_verifier: code_verifier,
           redirect_uri:  redirect_uri,
           client_secret: client_secret,
           resource:      resource
@@ -189,7 +189,7 @@ module Assinafy
         token(
           grant_type:    'refresh_token',
           client_id:     client_id,
-          refresh_token: require_string(refresh_token, 'Refresh token'),
+          refresh_token: refresh_token,
           client_secret: client_secret,
           resource:      resource
         )
@@ -229,10 +229,7 @@ module Assinafy
       #   #   'issued_token_type' => 'urn:ietf:params:oauth:token-type:access_token' }
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       def token(grant_type:, client_id:, **params)
-        grant = require_string(grant_type, 'Grant type')
-        unless GRANT_TYPES.include?(grant)
-          raise ValidationError.new("Grant type must be one of: #{GRANT_TYPES.join(', ')}", { grant_type: grant_type })
-        end
+        grant = require_one_of(require_string(grant_type, 'Grant type'), GRANT_TYPES, 'Grant type')
 
         body = body_params(params.merge(grant_type: grant, client_id: require_string(client_id, 'Client ID')))
         validate_token_request!(body)
@@ -289,12 +286,7 @@ module Assinafy
       def revoke(token:, client_id:, token_type_hint: nil, client_secret: nil)
         require_string(client_secret, 'Client secret') unless client_secret.nil?
 
-        if !token_type_hint.nil? && !TOKEN_TYPE_HINTS.include?(token_type_hint.to_s)
-          raise ValidationError.new(
-            "Token type hint must be one of: #{TOKEN_TYPE_HINTS.join(', ')}",
-            { token_type_hint: token_type_hint }
-          )
-        end
+        require_one_of(token_type_hint.to_s, TOKEN_TYPE_HINTS, 'Token type hint') unless token_type_hint.nil?
 
         body = body_params(
           token:           require_string(token, 'Token'),
@@ -373,7 +365,7 @@ module Assinafy
       #   #   'authorization_servers' => ['https://auth.assinafy.com.br'],
       #   #   'scopes_supported' => [
       #   #     'documents:read', 'documents:write', 'templates:read',
-      #   #     'templates:write', 'account:read', 'openid', 'profile', 'email'
+      #   #     'templates:write', 'account:read', 'webhooks:write', 'openid', 'profile', 'email'
       #   #   ],
       #   #   'bearer_methods_supported' => ['header']
       #   # }
@@ -394,17 +386,22 @@ module Assinafy
       # authorization server host — not this API — so the SDK sends it without
       # credentials.
       #
-      # @param url [String] override for a non-default authorization server;
-      #   pass `"#{protected_resource_metadata['authorization_servers'].first}" \
-      #   "/.well-known/oauth-authorization-server"` to follow discovery strictly
+      # @param url [String, nil] the metadata URL of a known authorization server. When omitted, the
+      #   server is discovered: the first of {#protected_resource_metadata}'s `authorization_servers`,
+      #   plus `/.well-known/oauth-authorization-server` (one extra request)
       # @return [Hash{String=>Object}] the bare metadata object
       # @raise [Assinafy::OAuthError] on an unsuccessful metadata response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
-      # @raise [Assinafy::ValidationError] when the URL is not absolute HTTPS without userinfo or fragment
+      # @raise [Assinafy::ValidationError] when the given or discovered URL is not absolute HTTPS without
+      #   userinfo or fragment
       # @see GET https://auth.assinafy.com.br/.well-known/oauth-authorization-server
       #
       # @example Discover endpoints instead of hardcoding them
       #   metadata = client.oauth.authorization_server_metadata
+      #
+      #   # Requests (no body, no X-Api-Key/Authorization header):
+      #   #   GET /.well-known/oauth-protected-resource
+      #   #   GET https://auth.assinafy.com.br/.well-known/oauth-authorization-server
       #
       #   # Response (bare metadata, NOT enveloped):
       #   # {
@@ -425,7 +422,8 @@ module Assinafy
       #   #   'authorization_response_iss_parameter_supported' => true,
       #   #   'client_id_metadata_document_supported' => true
       #   # }
-      def authorization_server_metadata(url = Assinafy::OAuth::AUTHORIZATION_SERVER_METADATA_URL)
+      def authorization_server_metadata(url = nil)
+        url ||= "#{discovered_authorization_server}/.well-known/oauth-authorization-server"
         absolute = Assinafy::OAuth.https_uri!(url, 'Authorization server metadata URL').to_s
 
         call('Failed to fetch authorization server metadata') do
@@ -434,6 +432,14 @@ module Assinafy
       end
 
       private
+
+      def discovered_authorization_server
+        servers = protected_resource_metadata
+        servers = servers['authorization_servers'] if servers.is_a?(Hash)
+        return servers.first.to_s.chomp('/') if servers.is_a?(Array) && servers.first.is_a?(String)
+
+        raise Assinafy::Error.new('Protected resource metadata names no authorization server')
+      end
 
       def validate_token_request!(body)
         case body['grant_type']
@@ -466,7 +472,7 @@ module Assinafy
       # different one leaves nothing to refresh with next time, and sending the
       # retired one again ends the whole connection.
       def rotated?(tokens, sent)
-        replacement = tokens['refresh_token'] if tokens.is_a?(Hash)
+        replacement = tokens['refresh_token']
         replacement.is_a?(String) && !replacement.strip.empty? && replacement != sent
       end
     end

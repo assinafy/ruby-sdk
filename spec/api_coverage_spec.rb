@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Static coverage matrix: current Assinafy v1 OpenAPI operations plus known
-# sandbox-live template routes, each mapped to its SDK wrapper. This spec checks
+# Static coverage matrix: current Assinafy v1 OpenAPI operations plus the five
+# deployed template routes, each mapped to its SDK wrapper. This spec checks
 # the committed inventory; it does not fetch or compare the remote OpenAPI file.
 #
 # OpenAPI reference: https://api.assinafy.com.br/v1/docs/openapi.json
@@ -13,6 +13,8 @@ RSpec.describe Assinafy::Client, type: :coverage_matrix do
        'DocumentResource#signer_capacities'],
       ['GET', '/documents/{documentId}/notification-history',
        'DocumentResource#notification_history'],
+      ['PUT', '/documents/{documentId}/cancel',
+       'DocumentResource#cancel'],
       ['GET', '/documents/{documentId}/watchers',
        'DocumentResource#watchers'],
       ['PUT', '/documents/{documentId}/watchers',
@@ -29,38 +31,6 @@ RSpec.describe Assinafy::Client, type: :coverage_matrix do
        'ScheduledSendResource#send_now'],
       ['POST', '/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost',
        'EnvelopeResource#estimate_resend_cost'],
-
-      # Authentication
-      ['POST',   '/login',
-       'AuthResource#login'],
-      ['POST',   '/authentication/social-login',
-       'AuthResource#social_login'],
-      ['POST',   '/users/api-keys',
-       'AuthResource#create_api_key'],
-      ['GET',    '/users/api-keys',
-       'AuthResource#get_api_key'],
-      ['DELETE', '/users/api-keys',
-       'AuthResource#delete_api_key'],
-      ['PUT',    '/authentication/change-password',
-       'AuthResource#change_password'],
-      ['PUT',    '/authentication/request-password-reset',
-       'AuthResource#request_password_reset'],
-      ['PUT',    '/authentication/reset-password',
-       'AuthResource#reset_password'],
-      ['POST',   '/auth/link-social-login',
-       'AuthResource#link_social_login'],
-      ['POST',   '/authentication/mfa/verify',
-       'AuthResource#verify_mfa'],
-      ['GET',    '/users/self/mfa',
-       'AuthResource#mfa_methods'],
-      ['POST',   '/users/self/mfa/totp',
-       'AuthResource#start_totp_enrollment'],
-      ['PUT',    '/users/self/mfa/totp/confirm',
-       'AuthResource#confirm_totp_enrollment'],
-      ['POST',   '/users/self/mfa/recovery-codes',
-       'AuthResource#regenerate_recovery_codes'],
-      ['DELETE', '/users/self/mfa/{method_id}',
-       'AuthResource#delete_mfa_method'],
 
       # OAuth 2.1 / OpenID Connect
       ['POST',   '/oauth/token',
@@ -295,7 +265,8 @@ RSpec.describe Assinafy::Client, type: :coverage_matrix do
        'AssignmentResource#estimate_resend_cost'],
       ['GET',    '/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification',
        'AssignmentResource#identity_review'],
-      ['GET',    '/documents/{document}/assignments/{assignment}/signers/{signer}/identity-verification/images/{name}',
+      ['GET',
+       '/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/images/{name}',
        'AssignmentResource#identity_review_image'],
       ['POST',   '/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/review',
        'AssignmentResource#decide_identity_review'],
@@ -380,7 +351,6 @@ RSpec.describe Assinafy::Client, type: :coverage_matrix do
       'SignerResource'         => %i[find_by_email validate_create!],
       # Workspace-credential variants of the signer document list/search routes.
       'SignerDocumentResource' => %i[document list_as_workspace search_as_workspace],
-      'AuthResource'           => %i[api_key],
       'WebhookResource'        => %i[update],
       # exchange_code/refresh are the two grants of POST /oauth/token;
       # authorization_server_metadata is served by the authorization server
@@ -394,7 +364,6 @@ RSpec.describe Assinafy::Client, type: :coverage_matrix do
     {
       'DocumentResource'       => { get: :details },
       'SignerDocumentResource' => { document: :current },
-      'AuthResource'           => { api_key: :get_api_key },
       'WebhookResource'        => { update: :register }
     }
   end

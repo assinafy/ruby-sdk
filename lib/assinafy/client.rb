@@ -11,7 +11,7 @@ module Assinafy
   #   client = Assinafy::Client.create(ENV['ASSINAFY_API_KEY'], ENV['ASSINAFY_ACCOUNT_ID'])
   #
   # @example Construct from a config Hash (e.g. parsed YAML/JSON)
-  #   client = Assinafy::Client.from_config(api_key: '...', account_id: '...')
+  #   client = Assinafy::Client.from_hash(api_key: '...', account_id: '...')
   #
   # @example Act as a user through OAuth 2.1
   #   tokens = Assinafy::Client.new.oauth.exchange_code(
@@ -23,8 +23,6 @@ module Assinafy
   # @see Assinafy::OAuth
   # @see https://api.assinafy.com.br/v1/docs
   class Client
-    # @return [Resources::AuthResource]
-    attr_reader :auth
     # @return [Resources::OAuthResource]
     attr_reader :oauth
     # @return [Resources::AccountResource]
@@ -56,16 +54,19 @@ module Assinafy
     # @return [Support::WebhookVerifier]
     attr_reader :webhook_verifier
 
+    ASSIGNMENT_SIGNER_KEYS = %w[verification_method notification_methods step sign_as embedded].freeze
+    private_constant :ASSIGNMENT_SIGNER_KEYS
+
     # @param api_key        [String, nil] sent as `X-Api-Key`
-    # @param token          [String, nil] bearer token; sent as
-    #   `Authorization: Bearer ...` when no `api_key` is given. Pass either a
-    #   login session token or an OAuth access token from
-    #   {Resources::OAuthResource#exchange_code} here.
+    # @param token          [String, nil] OAuth access token from
+    #   {Resources::OAuthResource#exchange_code}; sent as
+    #   `Authorization: Bearer ...` when no `api_key` is given
     # @param account_id     [String, nil] default workspace ID for account-scoped
     #   resources; those methods document their supported per-call overrides
     # @param base_url       [String]
     # @param webhook_secret [String, nil] secret for {Support::WebhookVerifier}
-    # @param timeout        [Integer] Faraday read/open timeout in seconds
+    # @param timeout        [Integer] Faraday read/open timeout in seconds; keep it above 30, because a
+    #   certificated page or thumbnail render can hold the response that long before answering 503
     # @param logger         [Logger, nil] receives info-level lifecycle messages
     #
     # @example Build a client and reach a resource accessor (no network call)
@@ -85,7 +86,6 @@ module Assinafy
       @connection = build_connection(config)
       @logger     = config.logger || NullLogger.new
 
-      @auth             = Resources::AuthResource.new(@connection, nil, @logger)
       @oauth            = Resources::OAuthResource.new(@connection, nil, @logger)
       @accounts         = Resources::AccountResource.new(@connection, account_id, @logger)
       @users            = Resources::UserResource.new(@connection, nil, @logger)
@@ -125,19 +125,7 @@ module Assinafy
     #
     # @example Build from a credentials Hash loaded from YAML/JSON (string or symbol keys both work)
     #   creds  = YAML.load_file('config/assinafy.yml') # { 'api_key' => '...', 'account_id' => '...' }
-    #   client = Assinafy::Client.from_config(creds)
-    #   client #=> #<Assinafy::Client ...>
-    def self.from_config(config)
-      from_hash(config)
-    end
-
-    # Alias of {.from_config} for symmetry with {Configuration.from_hash}.
-    #
-    # @param config [Hash]
-    # @return [Client]
-    #
-    # @example Build from a symbol-keyed Hash
-    #   client = Assinafy::Client.from_hash(api_key: 'example_api_key', account_id: 'account_example')
+    #   client = Assinafy::Client.from_hash(creds)
     #   client #=> #<Assinafy::Client ...>
     def self.from_hash(config)
       cfg = Configuration.from_hash(config)
@@ -152,20 +140,42 @@ module Assinafy
       )
     end
 
+    class << self
+      # Same as {.from_hash}.
+      #
+      # @param config [Hash]
+      # @return [Client]
+      #
+      # @example Build from a symbol-keyed Hash
+      #   client = Assinafy::Client.from_config(api_key: 'example_api_key', account_id: 'account_example')
+      #   client #=> #<Assinafy::Client ...>
+      alias from_config from_hash
+    end
+
     # High-level helper that bundles the most common workflow:
     # upload PDF → (optionally wait for metadata) → create signers → create a
     # virtual assignment for them.
     #
+    # Each signer Hash carries the contact fields of {Resources::SignerResource#create} and may also
+    # carry the assignment's per-signer keys: `verification_method`, `notification_methods`, `step`,
+    # `sign_as` and `embedded`. The contact fields create the signer; the assignment keys go on the
+    # assignment. Everything is validated before the upload, including that each signer has the
+    # contact its notification needs: `email` for Email (the default), `whatsapp_phone_number` for Whatsapp.
+    #
     # @param source         [String, Hash]   see {Resources::DocumentResource#upload}
-    # @param signers        [Array<Hash>]    see {Resources::SignerResource#create}
+    # @param signers        [Array<Hash>]    contact fields plus optional per-signer assignment keys
     # @param message        [String, nil]
     # @param wait_for_ready [Boolean]        poll until the document is metadata-ready (default true)
     # @param expires_at     [String, nil]    ISO 8601 expiration for the assignment
     # @param copy_receivers [Array<String>, nil] signer IDs that only receive copies
     # @param account_id     [String, nil]    override the client default
+    # @param max_total_credits [Numeric, String, nil] refuse the assignment when it would cost more credits
     # @return [Hash{Symbol=>Object}] `{ document: {Hash}, assignment: {Hash}, signer_ids: [String, ...] }`
     #   where `document` is the (unwrapped) document payload, `assignment` is the (unwrapped) virtual
     #   assignment, and `signer_ids` lists the IDs of the signers created during the workflow.
+    # @raise [Assinafy::ValidationError] on invalid input, before anything is uploaded or created
+    # @raise [Assinafy::ApiError] on an unsuccessful API response
+    # @raise [Assinafy::NetworkError] on transport or TLS failure
     # @note This helper is not transactional. If a later API call fails, an uploaded
     #   document or newly created signer may remain and should be cleaned up by the caller.
     #   After an upload succeeds, SDK errors include the latest `document` and the
@@ -211,31 +221,41 @@ module Assinafy
     #   #     },
     #   #     signer_ids: ["signer-id"]
     #   #   }
+    # @example A WhatsApp signer with a spending ceiling
+    #   client.upload_and_request_signatures(
+    #     source:  '/path/to/contract.pdf',
+    #     signers: [{ full_name: 'Example Signer', whatsapp_phone_number: '+5511999999999',
+    #                 verification_method: 'Whatsapp', notification_methods: ['Whatsapp'] }],
+    #     max_total_credits: 1
+    #   )
+    #   # POST /accounts/{account_id}/signers body:
+    #   #   { "full_name": "Example Signer", "whatsapp_phone_number": "+5511999999999" }
+    #   # POST /documents/{document_id}/assignments body:
+    #   #   { "method": "virtual", "max_total_credits": 1,
+    #   #     "signers": [{ "id": "signer-id", "verification_method": "Whatsapp",
+    #   #                   "notification_methods": ["Whatsapp"] }] }
+    #   # => the same { document:, assignment:, signer_ids: } Hash as above
     def upload_and_request_signatures(source:, signers:, message: nil,
                                       wait_for_ready: true, expires_at: nil,
-                                      copy_receivers: nil, account_id: nil)
-      validate_signature_workflow!(signers, wait_for_ready)
-
-      # Placeholder IDs stand in for the signers created below, so the whole
-      # assignment body is validated before anything is uploaded or created.
-      assignment_payload = { method: 'virtual', signers: Array.new(signers.length, 'preflight'),
-                             message: message, expires_at: expires_at,
-                             copy_receivers: copy_receivers }
-      Resources::AssignmentResource.build_payload(assignment_payload)
+                                      copy_receivers: nil, account_id: nil, max_total_credits: nil)
+      Validation.require_boolean(wait_for_ready, 'wait_for_ready')
+      assignment_payload = { method: 'virtual', message: message, expires_at: expires_at,
+                             copy_receivers: copy_receivers, max_total_credits: max_total_credits }
+      contacts, options = preflight_workflow(signers, assignment_payload)
 
       @logger.info("Starting upload and signature workflow for #{signers.length} signer(s)")
 
-      upload_opts = account_id.nil? ? {} : { account_id: account_id }
-      document = @documents.upload(source, upload_opts)
+      document = @documents.upload(source, { account_id: account_id }.compact)
       signer_ids = []
 
       begin
         document = @documents.wait_until_ready(document['id']) if wait_for_ready
-        signers.each do |signer|
-          signer_ids << signer_id!(@signers.create(signer, account_id))
+        contacts.each do |contact|
+          signer_ids << created_resource_id!(@signers.create(contact, account_id), 'Signer')
         end
 
-        assignment = @assignments.create(document['id'], assignment_payload.merge(signers: signer_ids))
+        assignment_signers = signer_ids.zip(options).map { |id, option| { id: id, **option } }
+        assignment = @assignments.create(document['id'], assignment_payload.merge(signers: assignment_signers))
         created_resource_id!(assignment, 'Assignment')
 
         @logger.info("Upload and signature workflow completed for document #{document['id']}")
@@ -281,24 +301,38 @@ module Assinafy
       end
     end
 
-    def validate_signature_workflow!(signers, wait_for_ready)
+    # Placeholder IDs stand in for the signers created later, so the whole
+    # assignment body is validated before anything is uploaded or created.
+    def preflight_workflow(signers, assignment_payload)
       unless signers.is_a?(Array) && !signers.empty? && signers.all?(Hash)
         raise ValidationError.new('Signers must be a non-empty Array of Hashes')
       end
-      unless [true, false].include?(wait_for_ready)
-        raise ValidationError.new('wait_for_ready must be true or false')
-      end
 
-      signers.each { |signer| @signers.validate_create!(signer) }
+      contacts, options = signers.map do |signer|
+        option, contact = signer.partition { |key, _| ASSIGNMENT_SIGNER_KEYS.include?(key.to_s) }.map(&:to_h)
+        [@signers.validate_create!(contact), option.transform_keys(&:to_sym)]
+      end.transpose
+      placeholders = options.each_with_index.map { |option, index| { id: "preflight-#{index}", **option } }
+      preflight = Resources::AssignmentResource.build_payload(assignment_payload.merge(signers: placeholders))
+      require_notification_contacts!(contacts, preflight['signers'])
+      [contacts, options]
     end
 
-    def signer_id!(response)
-      created_resource_id!(response, 'Signer')
+    # A signer without the contact its notification uses makes the API refuse
+    # the assignment only after the document and signers already exist.
+    def require_notification_contacts!(contacts, assignment_signers)
+      contacts.zip(assignment_signers) do |contact, signer|
+        whatsapp = (signer['notification_methods']&.first || signer['verification_method']) == 'Whatsapp'
+        field    = whatsapp ? 'whatsapp_phone_number' : 'email'
+        next unless contact[field].to_s.strip.empty?
+
+        raise ValidationError.new("Signer #{field} is required for #{whatsapp ? 'Whatsapp' : 'Email'} notification")
+      end
     end
 
     def created_resource_id!(response, resource_name)
       id = response['id'] if response.is_a?(Hash)
-      return id if id.is_a?(String) && Resources::BaseResource::PATH_SEGMENT.match?(id) && !%w[. ..].include?(id)
+      return id if Validation.path_segment?(id)
 
       raise Error.new(
         "#{resource_name} created but the API returned no usable ID",

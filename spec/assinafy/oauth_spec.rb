@@ -164,18 +164,28 @@ RSpec.describe Assinafy::OAuth do
 
     it 'omits parameters that were not supplied' do
       minimal = described_class.authorization_url(
-        client_id: 'c', redirect_uri: 'https://example.com/cb', code_verifier: verifier
+        client_id: 'c', redirect_uri: 'https://example.com/cb', code_verifier: verifier, scope: 'openid'
       )
 
       expect(URI.decode_www_form(URI.parse(minimal).query).to_h.keys)
-        .to contain_exactly('response_type', 'client_id', 'redirect_uri',
+        .to contain_exactly('response_type', 'client_id', 'redirect_uri', 'scope',
                             'code_challenge', 'code_challenge_method')
+    end
+
+    it 'rejects a request without a scope' do
+      [nil, '  ', []].each do |scope|
+        expect do
+          described_class.authorization_url(client_id: 'c', redirect_uri: 'https://example.com/cb',
+                                            code_verifier: verifier, scope: scope)
+        end.to raise_error(Assinafy::ValidationError, /scope is required/)
+      end
     end
 
     it 'accepts a pre-computed challenge instead of a verifier' do
       built = described_class.authorization_url(
         client_id:      'c',
         redirect_uri:   'https://example.com/cb',
+        scope:          'openid',
         code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
       )
 
@@ -186,7 +196,7 @@ RSpec.describe Assinafy::OAuth do
     it 'includes an RFC 8707 resource indicator when given' do
       built = described_class.authorization_url(
         client_id: 'c', redirect_uri: 'https://example.com/cb',
-        code_verifier: verifier, resource: 'https://api.assinafy.com.br'
+        code_verifier: verifier, scope: 'openid', resource: 'https://api.assinafy.com.br'
       )
 
       expect(URI.decode_www_form(URI.parse(built).query).to_h['resource'])
@@ -196,7 +206,7 @@ RSpec.describe Assinafy::OAuth do
     it 'merges extra query parameters' do
       built = described_class.authorization_url(
         client_id: 'c', redirect_uri: 'https://example.com/cb',
-        code_verifier: verifier, prompt: 'consent'
+        code_verifier: verifier, scope: 'openid', prompt: 'consent'
       )
 
       expect(URI.decode_www_form(URI.parse(built).query).to_h['prompt']).to eq('consent')
@@ -224,7 +234,7 @@ RSpec.describe Assinafy::OAuth do
     it 'rejects a blank client_id' do
       expect do
         described_class.authorization_url(
-          client_id: '  ', redirect_uri: 'https://example.com/cb', code_verifier: verifier
+          client_id: '  ', redirect_uri: 'https://example.com/cb', code_verifier: verifier, scope: 'openid'
         )
       end.to raise_error(Assinafy::ValidationError, /client_id is required/)
     end
@@ -232,7 +242,7 @@ RSpec.describe Assinafy::OAuth do
     it 'rejects a missing redirect_uri' do
       expect do
         described_class.authorization_url(
-          client_id: 'c', redirect_uri: nil, code_verifier: verifier
+          client_id: 'c', redirect_uri: nil, code_verifier: verifier, scope: 'openid'
         )
       end.to raise_error(Assinafy::ValidationError, /redirect_uri is required/)
     end
@@ -277,7 +287,7 @@ RSpec.describe Assinafy::OAuth do
       expect do
         described_class.authorization_url(client_id: 'id', redirect_uri: 'https://example.com/cb',
                                           code_verifier: described_class.generate_code_verifier,
-                                          code_challenge_method: 'plain')
+                                          scope: 'openid', code_challenge_method: 'plain')
       end.to raise_error(Assinafy::ValidationError, /Cannot override/)
     end
 

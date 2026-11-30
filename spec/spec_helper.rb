@@ -15,7 +15,7 @@ RSpec.configure do |config|
   config.shared_context_metadata_behavior = :apply_to_host_groups
   config.order = :random
 
-  # `:live` specs hit the real sandbox API; everything else is fully mocked.
+  # `:live` specs hit the real Assinafy API; everything else is fully mocked.
   # Live specs are skipped unless ASSINAFY_LIVE=1, so the default suite stays
   # fast, hermetic, and offline (as CI runs it).
   config.filter_run_excluding :live unless ENV['ASSINAFY_LIVE'] == '1'
@@ -54,4 +54,10 @@ end
 
 def api_envelope(data, status: 200)
   json_response({ status: status, data: data })
+end
+
+# True when a request carries neither workspace credential, as every public,
+# signer-authenticated and OAuth client-authenticated route requires.
+def without_workspace_auth?(request)
+  !request.headers.key?('X-Api-Key') && !request.headers.key?('Authorization')
 end

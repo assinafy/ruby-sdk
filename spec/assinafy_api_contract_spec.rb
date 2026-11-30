@@ -13,6 +13,19 @@ RSpec.describe AssinafyApiContract do
     end
   end
 
+  # Integrations authenticate with an API key or an OAuth client created in the Assinafy app.
+  let(:omitted) do
+    [
+      'POST /v1/login', 'PUT /v1/authentication/request-password-reset',
+      'PUT /v1/authentication/reset-password', 'PUT /v1/authentication/change-password',
+      'POST /v1/authentication/mfa/verify', 'GET /v1/users/self/mfa', 'POST /v1/users/self/mfa/totp',
+      'PUT /v1/users/self/mfa/totp/confirm', 'POST /v1/users/self/mfa/recovery-codes',
+      'DELETE /v1/users/self/mfa/{}', 'POST /v1/authentication/social-login',
+      'POST /v1/auth/link-social-login', 'GET /v1/users/api-keys', 'POST /v1/users/api-keys',
+      'DELETE /v1/users/api-keys'
+    ]
+  end
+
   describe '.fetch_remote' do
     it 'uses the SDK User-Agent for the Assinafy contract request' do
       stub_request(:get, described_class::SOURCE.to_s)
@@ -34,13 +47,11 @@ RSpec.describe AssinafyApiContract do
   end
 
   describe 'the SDK route matrix' do
-    it 'contains every production and staging operation plus the five template operations' do
-      files = [described_class::EXPECTED_PATH, File.expand_path('fixtures/stage_api_contract.json', __dir__)]
-      expected = files.flat_map { |file| JSON.parse(File.binread(file)).fetch('operations') }.uniq.map do |operation|
+    it 'contains every published operation plus the five template operations' do
+      expected = JSON.parse(File.binread(described_class::EXPECTED_PATH)).fetch('operations').map do |operation|
         method, path = operation.split(' ', 2)
         normalize_operation.call(method, path)
       end
-
       matrix_source = File.binread(File.expand_path('api_coverage_spec.rb', __dir__))
       mapped = matrix_source.scan(/\['(GET|POST|PUT|PATCH|DELETE)',\s+'([^']+)',\s+'[^']+'\]/m).map do |method, path|
         normalize_operation.call(method, path)
@@ -54,7 +65,7 @@ RSpec.describe AssinafyApiContract do
         'GET /v1/accounts/{}/templates/{}/pages/{}/download'
       ]
 
-      expect(mapped & expected).to match_array(expected)
+      expect(mapped & expected).to match_array(expected - omitted)
       expect(mapped - expected).to match_array(extensions)
     end
   end

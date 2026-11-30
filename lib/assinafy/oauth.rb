@@ -45,8 +45,8 @@ module Assinafy
   module OAuth
     # Production authorization server, which owns the browser-facing flow.
     # Published by `GET /.well-known/oauth-protected-resource` as
-    # `authorization_servers[0]`, and the `iss` its callbacks carry. The
-    # sandbox publishes its own, `https://auth-sandbox.assinafy.com.br`.
+    # `authorization_servers[0]`, and the `iss` its callbacks carry. Another
+    # environment publishes its own issuer there; store and check that one.
     AUTHORIZATION_SERVER = 'https://auth.assinafy.com.br'
 
     # RFC 8414 discovery document for {AUTHORIZATION_SERVER}.
@@ -143,8 +143,8 @@ module Assinafy
       # @param redirect_uri   [String]  must match the URI registered for the client
       # @param code_verifier  [String, nil]  PKCE verifier; the S256 challenge is derived from it
       # @param code_challenge [String, nil]  pre-computed S256 challenge, if the verifier lives elsewhere
-      # @param scope          [Array<String>, String, nil] requested scopes; include
-      #   `offline_access` to be issued a refresh token
+      # @param scope          [Array<String>, String] requested scopes, at least one (the server
+      #   answers `invalid_scope` for none); include `offline_access` to be issued a refresh token
       # @param state          [String, nil] CSRF token echoed back on the callback
       # @param resource       [String, nil] RFC 8707 resource indicator; when sent
       #   here it must also be sent to the token endpoint, and must be the
@@ -153,7 +153,7 @@ module Assinafy
       #   server; store that server's issuer for the callback's `iss` check
       # @param extra_params   [Hash] additional query parameters (e.g. nonce); protocol fields cannot be overridden
       # @return [String] the absolute URL to redirect to
-      # @raise [ValidationError] on a missing client_id/redirect_uri, an invalid
+      # @raise [ValidationError] on a missing client_id/redirect_uri/scope, an invalid
       #   verifier, or when neither (or both) of verifier/challenge are given
       #
       # @example Minimal read-only request
@@ -169,11 +169,14 @@ module Assinafy
                             authorization_endpoint: AUTHORIZATION_ENDPOINT, **extra_params)
         challenge = resolve_code_challenge(code_verifier, code_challenge)
 
+        requested = normalize_scope(scope)
+        raise ValidationError.new('scope is required') if requested.nil?
+
         params = {
           'response_type'         => 'code',
-          'client_id'             => require_value!(client_id, 'client_id'),
-          'redirect_uri'          => require_value!(redirect_uri, 'redirect_uri'),
-          'scope'                 => normalize_scope(scope),
+          'client_id'             => Validation.require_string(client_id, 'client_id'),
+          'redirect_uri'          => Validation.require_string(redirect_uri, 'redirect_uri'),
+          'scope'                 => requested,
           'state'                 => state,
           'resource'              => resource,
           'code_challenge'        => challenge,
@@ -243,7 +246,7 @@ module Assinafy
       # @return [URI::HTTPS]
       # @raise [ValidationError] for anything else
       def https_uri!(value, name)
-        uri = URI.parse(require_value!(value, name))
+        uri = URI.parse(Validation.require_string(value, name))
         return uri if uri.is_a?(URI::HTTPS) && !uri.host.to_s.empty? && uri.userinfo.nil? && uri.fragment.nil?
 
         raise ValidationError.new("#{name} must be an absolute HTTPS URL without userinfo or fragment")
@@ -262,12 +265,6 @@ module Assinafy
         return challenge if challenge.is_a?(String) && challenge.match?(/\A[A-Za-z0-9_-]{43}\z/)
 
         raise ValidationError.new('code_challenge must be an unpadded S256 challenge')
-      end
-
-      def require_value!(value, name)
-        return value if value.is_a?(String) && !value.strip.empty?
-
-        raise ValidationError.new("#{name} is required")
       end
     end
   end

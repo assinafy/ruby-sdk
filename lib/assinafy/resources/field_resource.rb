@@ -46,8 +46,7 @@ module Assinafy
       #   # }
       def create(payload, account_id_override = nil)
         acc_id = account_id(account_id_override)
-        raw    = require_payload(payload)
-        body   = with_explicit_regex(raw, body_params(raw))
+        body   = nullable_body(require_payload(payload), %w[regex])
         require_string(body['name'], 'Field name')
         require_string(body['type'], 'Field type')
         require_string(body['regex'], 'Field regex') if body.key?('regex') && !body['regex'].nil?
@@ -139,7 +138,7 @@ module Assinafy
       # @param field_id            [String]
       # @param payload             [Hash]
       # @option payload [String]  :name      display label
-      # @option payload [String]  :regex     validation regex (text fields)
+      # @option payload [String, nil] :regex validation regex (text fields); nil clears it
       # @option payload [Boolean] :is_active enable/disable the field
       # @param account_id_override [String, nil]
       # @return [Hash] the updated field definition (envelope `data` unwrapped)
@@ -169,8 +168,7 @@ module Assinafy
       def update(field_id, payload, account_id_override = nil)
         acc_id = account_id(account_id_override)
         fid    = require_id(field_id, 'Field ID')
-        raw    = require_payload(payload)
-        body   = with_explicit_regex(raw, body_params(raw))
+        body   = nullable_body(require_payload(payload), %w[regex])
         require_string(body['name'], 'Field name') if body.key?('name')
         require_string(body['regex'], 'Field regex') if body.key?('regex') && !body['regex'].nil?
         require_boolean(body['is_active'], 'is_active') if body.key?('is_active')
@@ -315,12 +313,6 @@ module Assinafy
 
       def field_access_code(signer_access_code)
         signer_access_code.equal?(WORKSPACE) ? nil : require_signer_access_code(signer_access_code)
-      end
-
-      # `regex` is nullable: an explicit nil is sent as JSON null to clear it.
-      def with_explicit_regex(raw, body)
-        body['regex'] = nil if [:regex, 'regex'].any? { |key| raw.key?(key) && raw[key].nil? }
-        body
       end
 
       def field_value_payload(item)

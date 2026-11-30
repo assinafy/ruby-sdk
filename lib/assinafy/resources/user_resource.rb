@@ -37,12 +37,14 @@ module Assinafy
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
+      # @note Not available to OAuth access tokens (403); OAuth apps read identity from
+      #   {OAuthResource#userinfo}.
       # @see GET /users/self
       # @example Fetch the current user
       #   # Request: GET /users/self
       #   client.users.me
       #
-      #   # Current OpenAPI response (unwrapped data payload; the deployed API also adds is_password_set):
+      #   # Current OpenAPI response (unwrapped data payload):
       #   {
       #     'id' => 'user-id',
       #     'name' => 'Example User',
@@ -51,7 +53,6 @@ module Assinafy
       #     'government_id' => '',
       #     'is_email_verified' => true,
       #     'has_accepted_terms' => true,
-      #     'is_password_set' => true,
       #     'created_at' => '2026-05-12T18:05:11Z',
       #     'to_be_deleted_at' => nil
       #   }
@@ -96,6 +97,8 @@ module Assinafy
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
+      # @note Not available to OAuth access tokens (403); OAuth apps read identity from
+      #   {OAuthResource#userinfo}.
       # @see GET /users/self/stats
       # @example Fetch monthly cross-account KPIs
       #   # Request: GET /users/self/stats?granularity=monthly
@@ -134,6 +137,7 @@ module Assinafy
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
+      # @note Not available to third-party OAuth applications (403).
       # @see GET /users/self/notification-preferences
       # @example Fetch the current preferences
       #   # Request: GET /users/self/notification-preferences
@@ -170,6 +174,7 @@ module Assinafy
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
+      # @note Not available to third-party OAuth applications (403).
       # @see PUT /users/self/notification-preferences
       # @example Disable one notification
       #   client.users.update_notification_preferences(SignerDeclined: false)

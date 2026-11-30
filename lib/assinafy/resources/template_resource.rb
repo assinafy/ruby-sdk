@@ -27,7 +27,7 @@ module Assinafy
       #   #       "name" => "sample-contract-one-page.pdf",
       #   #       "document_name" => "sample-contract-one-page.pdf",
       #   #       "message" => nil,
-      #   #       "status" => "Ready",
+      #   #       "status" => "ready",
       #   #       "pages" => [{ "id" => "template-page-id", "number" => 1, "fields" => [] }],
       #   #       "roles" => [{ "id" => "role-id", "name" => "TemplateEditor" }],
       #   #       "tags" => [{ "id" => "tag-id-3", "name" => "HR" }],
@@ -65,7 +65,7 @@ module Assinafy
       #   #   "name" => "sample-contract-one-page.pdf",
       #   #   "document_name" => "sample-contract-one-page.pdf",
       #   #   "message" => nil,
-      #   #   "status" => "Ready",
+      #   #   "status" => "ready",
       #   #   "pages" => [
       #   #     {
       #   #       "id" => "template-page-id", "number" => 1, "height" => 2100, "width" => 1275,
@@ -114,7 +114,7 @@ module Assinafy
       #   #   "name" => "contract.pdf",
       #   #   "document_name" => "contract.pdf",
       #   #   "message" => nil,
-      #   #   "status" => "Uploaded",
+      #   #   "status" => "uploaded",
       #   #   "pages" => [],
       #   #   "roles" => [{ "id" => "role-id-2", "name" => "TemplateEditor",
       #   #                 "assignment_type" => "Editor", "created_at" => "2026-07-20T15:57:19Z",
@@ -127,9 +127,8 @@ module Assinafy
         acc_id            = account_id(account_id_override)
         options           = require_payload(options, 'Template options')
         buffer, file_name = read_source(source, max_bytes: MAX_UPLOAD_BYTES)
-        validate_pdf_source!(buffer, file_name, max_bytes: MAX_UPLOAD_BYTES)
+        validate_document_source!(buffer, file_name)
 
-        # @type var payload: Hash[String | Symbol, untyped]
         payload = { file: file_part(buffer, file_name) }
         options.each { |key, value| payload[key.to_s] = value unless value.nil? }
 
@@ -159,7 +158,7 @@ module Assinafy
       #   #   "name" => "Renamed",
       #   #   "document_name" => "sample-contract-one-page.pdf",
       #   #   "message" => "Please sign",
-      #   #   "status" => "Ready",
+      #   #   "status" => "ready",
       #   #   "created_at" => "2024-07-19T15:23:03Z",
       #   #   "updated_at" => "2024-07-19T16:00:00Z"
       #   #   # ... (full Template Object: pages, roles, tags; see docs for full shape)

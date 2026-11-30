@@ -10,6 +10,16 @@ module Assinafy
   module Utils
     MAX_NORMALIZATION_DEPTH = 100
     EMAIL_PATTERN = /\A[^\s@]+@[^\s@]+\.[^\s@]+\z/
+    QUERY_KEY_MAP = {
+      'access_token'       => 'access-token',
+      'per_page'           => 'per-page',
+      'signer_access_code' => 'signer-access-code'
+    }.freeze
+    BODY_KEY_MAP = {
+      'signer_access_code' => 'signer-access-code',
+      'verification_code'  => 'verification-code'
+    }.freeze
+    private_constant :QUERY_KEY_MAP, :BODY_KEY_MAP
 
     class << self
       # Validate a spending ceiling without changing the caller's numeric representation.
@@ -52,9 +62,7 @@ module Assinafy
         return nil if value.nil?
         raise ValidationError.new('expires_at must be a String') unless value.is_a?(String)
 
-        unless value.match?(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?
-                            (?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)\z/x) &&
-               DateTime.iso8601(value).to_time >= Time.now + 3600
+        unless value.match?(Validation::ZONED_ISO8601) && DateTime.iso8601(value).to_time >= Time.now + 3600
           raise ValidationError.new('expires_at must be an ISO 8601 timestamp at least one hour in the future')
         end
 
@@ -97,13 +105,13 @@ module Assinafy
       end
 
       # Build a query-string Hash, translating the Ruby-friendly snake_case
-      # aliases in {query_key_map} to the hyphenated forms documented in the
+      # aliases (`per_page`, `access_token`, `signer_access_code`) to the hyphenated forms documented in the
       # Assinafy API (e.g. `per_page` → `per-page`).
       #
       # @param hash [Hash, nil]
       # @return [Hash{String=>Object}]
       def query_params(hash)
-        normalize_keys(clean_params(hash), query_key_map)
+        normalize_keys(clean_params(hash), QUERY_KEY_MAP)
       end
 
       # Build a body Hash, translating documented hyphenated body keys
@@ -113,7 +121,7 @@ module Assinafy
       # @param hash [Hash, nil]
       # @return [Hash{String=>Object}]
       def body_params(hash)
-        normalize_keys(clean_params(hash), body_key_map)
+        normalize_keys(clean_params(hash), BODY_KEY_MAP)
       end
 
       private
@@ -156,21 +164,6 @@ module Assinafy
       def normalize_key(key, key_map)
         raw = key.to_s
         key_map.fetch(raw, raw)
-      end
-
-      def query_key_map
-        {
-          'access_token'       => 'access-token',
-          'per_page'           => 'per-page',
-          'signer_access_code' => 'signer-access-code'
-        }
-      end
-
-      def body_key_map
-        {
-          'signer_access_code' => 'signer-access-code',
-          'verification_code'  => 'verification-code'
-        }
       end
     end
   end

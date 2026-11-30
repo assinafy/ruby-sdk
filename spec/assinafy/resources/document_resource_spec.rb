@@ -5,10 +5,6 @@ RSpec.describe Assinafy::Resources::DocumentResource do
   let(:connection) { build_test_connection(base_url) }
   let(:resource)   { described_class.new(connection, 'acc') }
 
-  def without_workspace_auth?(request)
-    !request.headers.key?('X-Api-Key') && !request.headers.key?('Authorization')
-  end
-
   describe '#search' do
     it 'GETs the account documents/search endpoint with the documented search param' do
       stub_request(:get, "#{base_url}/accounts/acc/documents/search")
@@ -17,6 +13,13 @@ RSpec.describe Assinafy::Resources::DocumentResource do
 
       result = resource.search('contract')
       expect(result[:data].first['id']).to eq('doc-1')
+    end
+
+    it 'keeps a caller-supplied search filter when no query is given' do
+      stub_request(:get, "#{base_url}/accounts/acc/documents/search")
+        .with(query: { 'search' => 'from-params' }).to_return(api_envelope([]))
+
+      expect(resource.search(nil, search: 'from-params')).to eq(data: [])
     end
 
     it 'rejects non-Hash query parameters before making a request' do
@@ -162,6 +165,29 @@ RSpec.describe Assinafy::Resources::DocumentResource do
     end
   end
 
+  describe '#cancel' do
+    it 'cancels with workspace credentials and returns the kept document' do
+      stub = stub_request(:put, "#{base_url}/documents/doc-1/cancel")
+             .with(headers: { 'X-Api-Key' => 'test-key' })
+             .to_return(api_envelope({ 'id' => 'doc-1', 'status' => 'rejected_by_user' }))
+
+      expect(resource.cancel('doc-1')).to include('status' => 'rejected_by_user')
+      expect(stub).to have_been_requested
+    end
+
+    it 'exposes the refusal code of a closed document' do
+      stub_request(:put, "#{base_url}/documents/doc-1/cancel")
+        .to_return(json_response({ 'status' => 409, 'code' => 'DocumentClosed', 'message' => 'closed' }, status: 409))
+
+      expect { resource.cancel('doc-1') }
+        .to raise_error(Assinafy::ApiError) { |error| expect(error.error_code).to eq('DocumentClosed') }
+    end
+
+    it 'rejects path traversal before sending a request' do
+      expect { resource.cancel('../doc') }.to raise_error(Assinafy::ValidationError)
+    end
+  end
+
   describe '#download' do
     it 'supports the documented pades artifact' do
       stub_request(:get, "#{base_url}/documents/doc-1/download/pades")
@@ -186,10 +212,24 @@ RSpec.describe Assinafy::Resources::DocumentResource do
       expect { resource.upload(nil) }.to raise_error(Assinafy::ValidationError)
     end
 
-    it 'raises ValidationError for non-PDF file extension' do
+    it 'raises ValidationError for an unsupported file extension' do
       expect do
-        resource.upload(buffer: 'data', file_name: 'document.docx')
-      end.to raise_error(Assinafy::ValidationError, /PDF/)
+        resource.upload(buffer: 'data', file_name: 'document.txt')
+      end.to raise_error(Assinafy::ValidationError, /Only PDF, DOC, DOCX, ODT files/)
+    end
+
+    {
+      'contract.doc'  => 'application/msword',
+      'contract.DOCX' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'contract.odt'  => 'application/vnd.oasis.opendocument.text'
+    }.each do |file_name, content_type|
+      it "uploads #{file_name} as #{content_type} without a PDF header check" do
+        stub_request(:post, "#{base_url}/accounts/acc/documents")
+          .with { |request| request.body.include?("Content-Type: #{content_type}") }
+          .to_return(api_envelope({ id: 'doc-1' }))
+
+        expect(resource.upload(buffer: 'word bytes', file_name: file_name)).to eq('id' => 'doc-1')
+      end
     end
 
     it 'raises ValidationError for empty buffer' do
@@ -454,6 +494,15 @@ RSpec.describe Assinafy::Resources::DocumentResource do
       expect(a_request(:get, "#{base_url}/documents/doc-1")).to have_been_made
     end
 
+    it 'treats every post-processing status as ready' do
+      %w[pending_signature pending_identity_review certificating certificated].each do |status|
+        stub_request(:get, "#{base_url}/documents/doc-1")
+          .to_return(api_envelope({ 'id' => 'doc-1', 'status' => status }))
+
+        expect(resource.wait_until_ready('doc-1', max_wait_seconds: 1)['status']).to eq(status)
+      end
+    end
+
     it 'propagates API errors instead of masking them as timeouts' do
       stub_request(:get, "#{base_url}/documents/doc-1")
         .to_return(json_response({ 'status' => 401, 'message' => 'Unauthorized' }, status: 401))
@@ -687,7 +736,7 @@ RSpec.describe Assinafy::Resources::DocumentResource do
     end
 
     it 'validates activity parameters before requesting' do
-      [nil, { sort: 'name' }, { page: 0 }, { per_page: 101 }, { page: '2' }].each do |params|
+      [nil, { sort: 'name' }, { page: 0 }, { per_page: 0 }, { page: '2' }].each do |params|
         expect { resource.activities_page('doc-1', params) }.to raise_error(Assinafy::ValidationError)
       end
     end

@@ -2,7 +2,7 @@
 
 module Assinafy
   module Resources
-    # Pending assignment/envelope requests. Available on staging; all operations require documents:write.
+    # Pending assignment/envelope requests. All operations require documents:write.
     class ScheduledSendResource < BaseResource
       class << self
         # Validate the delivery window for a scheduled request.
@@ -43,10 +43,10 @@ module Assinafy
 
         def schedule_time(value, name)
           return Time.at(value).utc if value.is_a?(Integer)
-          if value.is_a?(String) && value.match?(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?
-                                                (?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?\z/x)
-            return DateTime.iso8601(value).to_time
-          end
+
+          # An absent offset means UTC here, so the shared pattern is applied with one assumed.
+          zoned = value.to_s.match?(/(?:Z|[+-]\d{2}:\d{2})\z/) ? value : "#{value}Z"
+          return DateTime.iso8601(value).to_time if value.is_a?(String) && zoned.match?(Validation::ZONED_ISO8601)
 
           raise ArgumentError
         rescue ArgumentError, RangeError
@@ -66,6 +66,7 @@ module Assinafy
       #   # => { data: [{ 'resource' => 'scheduled_send', 'id' => 'send-id', 'type' => 'assignment',
       #   #      'document_ids' => ['document-id'], 'status' => 'pending', 'send_at' => '2026-12-01T12:00:00Z',
       #   #      'assignment_id' => nil, 'envelope_id' => nil, 'failure_reason' => nil,
+      #   #      'next_attempt_at' => nil,
       #   #      'created_at' => '2026-12-01T10:00:00Z', 'processed_at' => nil }],
       #   #      meta: { current_page: 1, per_page: 20, total: 1, last_page: 1 } }
       def list(params = {}, account_id_override = nil)
@@ -87,6 +88,7 @@ module Assinafy
       #   # => { 'resource' => 'scheduled_send', 'id' => 'send-id', 'type' => 'assignment',
       #   #      'document_ids' => ['document-id'], 'status' => 'cancelled', 'send_at' => '2026-12-01T12:00:00Z',
       #   #      'assignment_id' => nil, 'envelope_id' => nil, 'failure_reason' => nil,
+      #   #      'next_attempt_at' => nil,
       #   #      'created_at' => '2026-12-01T10:00:00Z', 'processed_at' => '2026-12-01T10:30:00Z' }
       def cancel(scheduled_send_id, account_id_override = nil)
         path = "#{scheduled_send_path(scheduled_send_id, account_id_override)}/cancel"
@@ -95,6 +97,8 @@ module Assinafy
 
       # Send a pending request now, with the original member's permissions, balance and credit ceiling.
       # A refused request stays pending; cancel it to prevent a later scheduled attempt. Never retries.
+      # On the free plan a send can stay pending, with `next_attempt_at` up to 7 days ahead, once the
+      # daily signer email limit is reached; this call then answers 429 (`FreePlanEmailLimit`) with Retry-After.
       # @param scheduled_send_id [String]
       # @param account_id_override [String, nil]
       # @return [Hash] ScheduledSend, now sent, with assignment_id or envelope_id
@@ -106,6 +110,7 @@ module Assinafy
       #   # => { 'resource' => 'scheduled_send', 'id' => 'send-id', 'type' => 'assignment',
       #   #      'document_ids' => ['document-id'], 'status' => 'sent', 'send_at' => '2026-12-01T12:00:00Z',
       #   #      'assignment_id' => 'assignment-id', 'envelope_id' => nil, 'failure_reason' => nil,
+      #   #      'next_attempt_at' => nil,
       #   #      'created_at' => '2026-12-01T10:00:00Z', 'processed_at' => '2026-12-01T10:30:00Z' }
       def send_now(scheduled_send_id, account_id_override = nil)
         path = "#{scheduled_send_path(scheduled_send_id, account_id_override)}/send"
