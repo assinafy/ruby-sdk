@@ -17,12 +17,7 @@ RSpec.describe AssinafyApiContract do
   let(:omitted) do
     [
       'POST /v1/login', 'PUT /v1/authentication/request-password-reset',
-      'PUT /v1/authentication/reset-password', 'PUT /v1/authentication/change-password',
-      'POST /v1/authentication/mfa/verify', 'GET /v1/users/self/mfa', 'POST /v1/users/self/mfa/totp',
-      'PUT /v1/users/self/mfa/totp/confirm', 'POST /v1/users/self/mfa/recovery-codes',
-      'DELETE /v1/users/self/mfa/{}', 'POST /v1/authentication/social-login',
-      'POST /v1/auth/link-social-login', 'GET /v1/users/api-keys', 'POST /v1/users/api-keys',
-      'DELETE /v1/users/api-keys'
+      'PUT /v1/authentication/reset-password', 'PUT /v1/authentication/change-password'
     ]
   end
 

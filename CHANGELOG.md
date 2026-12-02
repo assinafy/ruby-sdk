@@ -2,6 +2,13 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.4.1] - 2026-12-02
+
+### Changed
+
+- The API reference and pinned contract describe the current 147-operation v1 API.
+- GitHub Actions use `ruby/setup-ruby` 1.345.0 and `configure-rubygems-credentials` 2.2.0.
+
 ## [2.4.0] - 2026-11-30
 
 ### Added

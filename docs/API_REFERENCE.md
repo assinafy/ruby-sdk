@@ -1,9 +1,9 @@
 # Assinafy Ruby SDK API Reference
 
-> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-11-30 from
-> `https://api.assinafy.com.br/v1/docs/openapi.json` (121 paths, 158 operations, 63 schemas).
-> `scripts/check_api_contract.rb` validates contract compatibility weekly. The 15 Authentication operations
-> (login, passwords, two-factor, social login and API keys) are intentionally not wrapped: integrations
+> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-02 from
+> `https://api.assinafy.com.br/v1/docs/openapi.json` (112 paths, 147 operations, 62 schemas).
+> `scripts/check_api_contract.rb` validates contract compatibility weekly. The four Authentication operations
+> (login and password management) are intentionally not wrapped: integrations
 > authenticate with an API key or an OAuth client created in the Assinafy app.
 
 This is the SDK-facing contract reference. Paths below are wire paths; Ruby methods return the unwrapped
@@ -638,14 +638,6 @@ The workspace's plan and what is left of it.
 | `balances` | object { `documents`: [`Balance`](#balance); `credits`: [`Balance`](#balance) } | Document and credit balances, as in **Get current subscription**. |
 | `balances.documents` | [`Balance`](#balance) |  |
 | `balances.credits` | [`Balance`](#balance) |  |
-
-### ApiKey
-
-
-
-| Property | Type | Description |
-| --- | --- | --- |
-| `api_key` | string or null |  Example: `"mIpe_zdJfKUpMK9Va3XuYgzPXMxz49fIaRCWXseVkpVAX608A9j3i_D67qU5qW3M"`. |
 
 ### Assignment
 
