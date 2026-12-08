@@ -31,7 +31,7 @@ RSpec.configure do |config|
 end
 
 # Mirror the middleware stack the real Client builds (see Client#build_connection),
-# so multipart uploads and JSON bodies behave in specs exactly as in production.
+# so multipart uploads and JSON bodies behave in specs exactly as in real requests.
 def build_test_connection(base_url = 'https://api.assinafy.com.br/v1', api_key = 'test-key')
   Faraday.new(url: base_url) do |f|
     f.request  :multipart

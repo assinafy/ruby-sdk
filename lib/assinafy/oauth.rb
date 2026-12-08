@@ -43,10 +43,10 @@ module Assinafy
   #
   # @see https://api.assinafy.com.br/v1/docs
   module OAuth
-    # Production authorization server, which owns the browser-facing flow.
+    # Default authorization server, which owns the browser-facing flow.
     # Published by `GET /.well-known/oauth-protected-resource` as
-    # `authorization_servers[0]`, and the `iss` its callbacks carry. Another
-    # environment publishes its own issuer there; store and check that one.
+    # `authorization_servers[0]`, and the `iss` its callbacks carry. A configured
+    # server publishes its own issuer there; store and check that one.
     AUTHORIZATION_SERVER = 'https://auth.assinafy.com.br'
 
     # RFC 8414 discovery document for {AUTHORIZATION_SERVER}.

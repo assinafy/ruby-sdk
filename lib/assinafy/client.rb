@@ -168,6 +168,7 @@ module Assinafy
     # @param wait_for_ready [Boolean]        poll until the document is metadata-ready (default true)
     # @param expires_at     [String, nil]    ISO 8601 expiration for the assignment
     # @param copy_receivers [Array<String>, nil] signer IDs that only receive copies
+    # @param reminder       [String, nil] automatic email reminders: `daily` or `weekly`
     # @param account_id     [String, nil]    override the client default
     # @param max_total_credits [Numeric, String, nil] refuse the assignment when it would cost more credits
     # @return [Hash{Symbol=>Object}] `{ document: {Hash}, assignment: {Hash}, signer_ids: [String, ...] }`
@@ -237,10 +238,11 @@ module Assinafy
     #   # => the same { document:, assignment:, signer_ids: } Hash as above
     def upload_and_request_signatures(source:, signers:, message: nil,
                                       wait_for_ready: true, expires_at: nil,
-                                      copy_receivers: nil, account_id: nil, max_total_credits: nil)
+                                      copy_receivers: nil, reminder: nil, account_id: nil, max_total_credits: nil)
       Validation.require_boolean(wait_for_ready, 'wait_for_ready')
       assignment_payload = { method: 'virtual', message: message, expires_at: expires_at,
-                             copy_receivers: copy_receivers, max_total_credits: max_total_credits }
+                             copy_receivers: copy_receivers, reminder: reminder,
+                             max_total_credits: max_total_credits }
       contacts, options = preflight_workflow(signers, assignment_payload)
 
       @logger.info("Starting upload and signature workflow for #{signers.length} signer(s)")

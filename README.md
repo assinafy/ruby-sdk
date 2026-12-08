@@ -54,7 +54,7 @@ url = Assinafy::OAuth.authorization_url(
 )
 ```
 
-No callback, valide `state` e `iss` antes de ler `code` ou `error`; o emissor de produção é
+No callback, valide `state` e `iss` antes de ler `code` ou `error`; o emissor padrão é
 `https://auth.assinafy.com.br`. Troque o código uma única vez, em até 60 segundos:
 
 ```ruby
@@ -99,7 +99,8 @@ request = {
     verification_method: 'Email',
     notification_methods: ['Email']
   }],
-  expires_at: (Time.now + 86_400).iso8601
+  expires_at: (Time.now + 86_400).iso8601,
+  reminder: 'weekly'
 }
 
 cost       = client.assignments.estimate_cost(document.fetch('id'), request)
@@ -119,6 +120,9 @@ existe em assignments e templates. Consulte uso e recursos do plano em `accounts
 antecipe com `scheduled_sends`. Também há `documents.signer_capacities`, `watchers`/`set_watchers`,
 `notification_history` e `documents.cancel`, que interrompe a assinatura e mantém o documento. Veja o
 [guia de integração](docs/GUIDE.md#scheduled-sends-and-document-recipients).
+
+`reminder: 'daily'` ou `'weekly'` agenda até cinco lembretes automáticos por signatário Email. O signatário pode
+interrompê-los com `signers.stop_reminders(signer_access_code:)`; lembretes manuais e o aviso de prazo continuam.
 
 ### Verificação e notificação
 
@@ -144,7 +148,8 @@ inventa os endpoints de handshake ainda não publicados.
 Operações do signatário usam `signer_access_code:` sem chave/token da workspace. O fluxo inclui termos,
 confirmação de dados, OTP, identidade, imagem de assinatura, `assignments.sign`/`decline` e operações em lote em
 `signer_documents`. Para `virtual`, envie `[]` a `assignments.sign`; para `collect`, grave imagens PNG ou JPEG de
-assinatura e rubrica.
+assinatura e rubrica. O mesmo código autentica `documents.details`, o download original, thumbnails e páginas;
+expansões e artefatos renderizados com assinaturas continuam restritos à workspace.
 
 Assinatura embutida usa `embedded: true` em signatários Email/Whatsapp, origens cadastradas em `accounts` e
 `assignments.create_embed_session` no servidor. Exige recurso Embed e chave de API, sem OAuth de terceiros.

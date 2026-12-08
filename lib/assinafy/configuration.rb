@@ -22,7 +22,7 @@ module Assinafy
   #   config.account_id   # => "account_example"
   #   config.auth_headers # => { "X-Api-Key" => "example_api_key" }
   class Configuration
-    # Default base URL (production v1 API).
+    # Default v1 API base URL.
     DEFAULT_BASE_URL = 'https://api.assinafy.com.br/v1'
     # Default Faraday open/read timeout, in seconds. It exceeds the 30 seconds a certificated
     # page or thumbnail render may hold a response before answering 503 with Retry-After.

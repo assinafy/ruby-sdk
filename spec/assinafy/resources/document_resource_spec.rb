@@ -434,6 +434,48 @@ RSpec.describe Assinafy::Resources::DocumentResource do
     end
   end
 
+  describe 'signer access code authentication' do
+    it 'reads details and original artifacts without workspace credentials' do
+      details_path = "#{base_url}/documents/doc-1"
+      download_path = "#{details_path}/download/original"
+      stub_request(:get, details_path).with(query: { 'signer-access-code' => 'code' }) do |request|
+        without_workspace_auth?(request)
+      end.to_return(api_envelope({ 'id' => 'doc-1' }))
+      stub_request(:get, download_path).with(query: { 'signer-access-code' => 'code' }) do |request|
+        without_workspace_auth?(request)
+      end.to_return(status: 200, body: 'PDF', headers: { 'Content-Type' => 'application/pdf' })
+
+      expect(resource.details('doc-1', signer_access_code: 'code')).to include('id' => 'doc-1')
+      expect(resource.download('doc-1', signer_access_code: 'code')).to eq('PDF')
+    end
+
+    it 'reads original thumbnails and pages without workspace credentials' do
+      thumbnail_path = "#{base_url}/documents/doc-1/thumbnail"
+      page_path = "#{base_url}/documents/doc-1/pages/page-1/download"
+      [thumbnail_path, page_path].each do |path|
+        stub_request(:get, path).with(query: { 'signer-access-code' => 'code' }) do |request|
+          without_workspace_auth?(request)
+        end.to_return(status: 200, body: 'PNG', headers: { 'Content-Type' => 'image/png' })
+      end
+
+      expect(resource.thumbnail('doc-1', signer_access_code: 'code')).to eq('PNG')
+      expect(resource.download_page('doc-1', 'page-1', signer_access_code: 'code')).to eq('PNG')
+    end
+
+    it 'rejects invalid codes and workspace-only options before the network' do
+      expect { resource.details('doc-1', signer_access_code: nil) }
+        .to raise_error(Assinafy::ValidationError, /Signer access code/)
+      expect { resource.details('doc-1', expand: 'envelope', signer_access_code: 'code') }
+        .to raise_error(Assinafy::ValidationError, /workspace/)
+      expect { resource.download('doc-1', 'certificated', signer_access_code: 'code') }
+        .to raise_error(Assinafy::ValidationError, /original/)
+      expect { resource.thumbnail('doc-1', artifact: 'certificated', signer_access_code: 'code') }
+        .to raise_error(Assinafy::ValidationError, /workspace/)
+      expect { resource.download_page('doc-1', 'page-1', artifact: 'certificated', signer_access_code: 'code') }
+        .to raise_error(Assinafy::ValidationError, /workspace/)
+    end
+  end
+
   describe '#estimate_cost_from_template' do
     it 'posts the signers payload to the estimate-cost endpoint' do
       path = "#{base_url}/accounts/acc/templates/tmpl/documents/estimate-cost"

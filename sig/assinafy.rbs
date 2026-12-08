@@ -230,17 +230,30 @@ module Assinafy
       def list: (?params params, ?String? account_id_override) -> list_result
       def search: (?String? query, ?params params, ?String? account_id_override) -> list_result
       def statuses: () -> Array[api_object]
-      def details: (String document_id, ?expand: String | Array[String] | nil) -> api_object
-      def get: (String document_id, ?expand: String | Array[String] | nil) -> api_object
+      def details: (
+        String document_id,
+        ?expand: String | Array[String] | nil,
+        ?signer_access_code: String
+      ) -> api_object
+      def get: (
+        String document_id,
+        ?expand: String | Array[String] | nil,
+        ?signer_access_code: String
+      ) -> api_object
       def rename: (String document_id, String name) -> api_object
       def wait_until_ready: (
         String document_id,
         ?max_wait_seconds: Numeric,
         ?poll_interval_seconds: Numeric
       ) -> api_object
-      def download: (String document_id, ?String artifact_name) -> String
-      def thumbnail: (String document_id, ?artifact: String?) -> String
-      def download_page: (String document_id, String page_id, ?artifact: String?) -> String
+      def download: (String document_id, ?String? artifact_name, ?signer_access_code: String) -> String
+      def thumbnail: (String document_id, ?artifact: String?, ?signer_access_code: String) -> String
+      def download_page: (
+        String document_id,
+        String page_id,
+        ?artifact: String?,
+        ?signer_access_code: String
+      ) -> String
       def activities: (String document_id, ?params params) -> Array[api_object]
       def activities_page: (String document_id, ?params params) -> list_result
       def delete: (String document_id) -> nil
@@ -333,6 +346,7 @@ module Assinafy
       def identity_verification: (signer_access_code: String) -> api_object
       def start_identity_verification: (consent: bool, signer_access_code: String) -> api_object
       def accept_terms: (signer_access_code: String) -> api_object?
+      def stop_reminders: (signer_access_code: String) -> Array[untyped]
       def verify_email: (verification_code: String, signer_access_code: String) -> Array[untyped]?
       def confirm_data: (String document_id, params payload, signer_access_code: String) -> Array[untyped]?
       def upload_signature: (
@@ -376,6 +390,7 @@ module Assinafy
       def schedule: (String document_id, params payload, send_at: String | Integer) -> api_object
       OPTIONAL_FIELDS: Array[Symbol]
       METHODS: Array[String]
+      REMINDERS: Array[String]
       VERIFICATION_METHODS: Array[String]
       NOTIFICATION_METHODS: Array[String]
       DIGITAL_CERTIFICATE_REQUIRES_VIRTUAL: String
@@ -526,6 +541,7 @@ module Assinafy
       ?wait_for_ready: bool,
       ?expires_at: String?,
       ?copy_receivers: Array[String]?,
+      ?reminder: String?,
       ?account_id: String?,
       ?max_total_credits: Numeric | String | nil
     ) -> workflow_result

@@ -53,23 +53,32 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
       end.to raise_error(Assinafy::ValidationError, /expires_at must be a String/)
     end
 
-    it 'rejects copy_receivers that are not an Array of non-empty signer IDs' do
+    it 'rejects copy receivers that are not an Array of non-empty signer IDs' do
       ['not-an-array', [{ id: 'x' }], [''], [nil]].each do |receivers|
         expect do
           described_class.build_payload(signers: %w[s1], copy_receivers: receivers)
-        end.to raise_error(Assinafy::ValidationError, /copy_receivers/)
+        end.to raise_error(Assinafy::ValidationError, /copy_receiver_ids/)
       end
     end
 
     it 'keeps well-formed optional fields' do
       body = described_class.build_payload(
         signers: %w[s1], message: 'Please sign',
-        expires_at: '2099-12-31T23:59:00Z', copy_receivers: %w[cc1]
+        expires_at: '2099-12-31T23:59:00Z', copy_receivers: %w[cc1], reminder: 'weekly'
       )
 
       expect(body).to include(
-        'message' => 'Please sign', 'expires_at' => '2099-12-31T23:59:00Z', 'copy_receivers' => %w[cc1]
+        'message' => 'Please sign', 'expires_at' => '2099-12-31T23:59:00Z',
+        'copy_receiver_ids' => %w[cc1], 'reminder' => 'weekly'
       )
+    end
+
+    it 'accepts the canonical copy receiver key and rejects unknown reminder cadences' do
+      body = described_class.build_payload(signers: ['s1'], copy_receiver_ids: ['cc1'], reminder: 'daily')
+
+      expect(body).to include('copy_receiver_ids' => ['cc1'], 'reminder' => 'daily')
+      expect { described_class.build_payload(signers: ['s1'], reminder: 'monthly') }
+        .to raise_error(Assinafy::ValidationError, /reminder/)
     end
 
     it 'sends validated signer field placements in collect payloads' do
@@ -220,7 +229,7 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
       )
       expect(body['message']).to        eq('hi')
       expect(body['expires_at']).to     eq('2099-12-31T23:59:00Z')
-      expect(body['copy_receivers']).to eq(['c'])
+      expect(body['copy_receiver_ids']).to eq(['c'])
     end
 
     it 'omits nil/falsy optional fields' do
@@ -259,6 +268,15 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
         a_request(:post, "#{base_url}/documents/doc-1/assignments")
           .with(body: { 'method' => 'virtual', 'signers' => [{ 'id' => 's1' }, { 'id' => 's2' }] })
       ).to have_been_made
+    end
+
+    it 'forwards automatic reminder cadence on creation' do
+      path = "#{base_url}/documents/doc-1/assignments"
+      stub_request(:post, path)
+        .with(body: hash_including('reminder' => 'daily')).to_return(api_envelope({ 'id' => 'assignment-1' }))
+
+      resource = described_class.new(connection, 'acc')
+      expect(resource.create('doc-1', signers: ['s1'], reminder: 'daily')['id']).to eq('assignment-1')
     end
 
     it 'rejects a DigitalCertificate signer on a collect assignment before sending' do
@@ -390,6 +408,18 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
         a_request(:post, "#{base_url}/documents/doc-1/assignments/estimate-cost")
           .with(body: { 'method' => 'virtual', 'signers' => [{ 'verification_method' => 'Whatsapp' }] })
       ).to have_been_made
+    end
+
+    it 'omits creation-only fields from the estimate body' do
+      path = "#{base_url}/documents/doc-1/assignments/estimate-cost"
+      request = stub_request(:post, path)
+                .with(body: { 'method' => 'virtual', 'signers' => [{ 'verification_method' => 'Email' }] })
+                .to_return(api_envelope({ 'total_credits' => 0 }))
+
+      resource = described_class.new(connection, 'acc')
+      resource.estimate_cost('doc-1', signers: [{ verification_method: 'Email' }], reminder: 'daily',
+                                      message: 'Ignored', max_total_credits: 1)
+      expect(request).to have_been_requested.once
     end
 
     it 'rejects pricing a DigitalCertificate signer on a collect assignment before sending' do
@@ -780,11 +810,11 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
     let(:send_at) { (Time.now + 7200).to_i }
 
     it 'reuses assignment normalization and sends a Unix schedule with a zoned deadline' do
-      body = { method: 'virtual', signers: [{ id: 'signer', sign_as: 'Witness' }], send_at: send_at,
+      body = { method: 'virtual', signers: [{ id: 'signer', sign_as: 'Witness' }], reminder: 'weekly', send_at: send_at,
                expires_at: Time.at(send_at + 7200).utc.iso8601, max_total_credits: 0 }
       stub_request(:post, "#{base_url}/documents/doc/scheduled-sends")
         .with(body: body, headers: { 'X-Api-Key' => 'test-key' }).to_return(api_envelope({ status: 'pending' }))
-      payload = { signers: [{ signer_id: 'signer', sign_as: 'Witness' }],
+      payload = { signers: [{ signer_id: 'signer', sign_as: 'Witness' }], reminder: 'weekly',
                   expires_at: send_at + 7200, max_total_credits: 0 }
       expect(resource.schedule('doc', payload, send_at: send_at)).to eq('status' => 'pending')
       expect(payload[:expires_at]).to eq(send_at + 7200)

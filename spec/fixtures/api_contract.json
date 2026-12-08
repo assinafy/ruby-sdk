@@ -1,10 +1,10 @@
 {
   "openapi": "3.1.0",
   "api_version": "1.0.0",
-  "path_count": 112,
-  "operation_count": 147,
+  "path_count": 113,
+  "operation_count": 148,
   "schema_count": 62,
-  "canonical_sha256": "76bdc59bd73f02e610a3591d0171ea8c518708fd2579e1808a45067ff8936daf",
+  "canonical_sha256": "dab2fb6dcb61ee75f73741f7d0deb78ee69bef99395226703468c2c16db5c0d6",
   "operations": [
     "DELETE /v1/accounts/{accountId}",
     "DELETE /v1/accounts/{accountId}/documents/{documentId}/tags/{tagId}",
@@ -151,6 +151,7 @@
     "PUT /v1/signers/accept-terms",
     "PUT /v1/signers/documents/decline-multiple",
     "PUT /v1/signers/documents/sign-multiple",
+    "PUT /v1/signers/stop-reminders",
     "PUT /v1/users/self/notification-preferences",
     "PUT /v1/users/self/push-preferences"
   ],

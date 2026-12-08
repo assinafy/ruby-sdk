@@ -24,7 +24,7 @@ module Assinafy
         call_list('Failed to list envelopes') { http_get(envelopes_path(account_id_override), query) }
       end
 
-      # @param payload [Hash] EnvelopeCreateRequest: name, signers, documents, optional message/max_total_credits
+      # @param payload [Hash] EnvelopeCreateRequest: name, signers, documents, optional message/reminder/credit ceiling
       # @param account_id_override [String, nil]
       # @param idempotency_key [String, nil] reuse after a lost response to avoid creating or charging twice
       # @return [Hash] DocumentEnvelope; notification failure does not undo creation
@@ -304,9 +304,10 @@ module Assinafy
 
       def create_payload(payload)
         body = body_params(require_payload(payload))
-        require_keys!(body, %w[name message max_total_credits signers documents])
+        require_keys!(body, %w[name message reminder max_total_credits signers documents])
         validate_name!(body['name'])
         validate_message!(body['message'])
+        require_one_of(body['reminder'], AssignmentResource::REMINDERS, 'reminder') if body.key?('reminder')
         Utils.require_credit_ceiling(body['max_total_credits'])
         body['signers'] = bounded_items(body['signers'], 'signers').map { |signer| envelope_signer(signer) }
         body['documents'] = bounded_items(body['documents'], 'documents').map do |document|

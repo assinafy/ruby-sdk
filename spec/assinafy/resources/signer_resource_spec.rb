@@ -246,6 +246,26 @@ RSpec.describe Assinafy::Resources::SignerResource do
     end
   end
 
+  describe '#stop_reminders' do
+    it 'uses only the signer access code and returns the documented empty Array' do
+      path = "#{base_url}/signers/stop-reminders"
+      stub_request(:put, path).with(query: { 'signer-access-code' => 'code' }) do |request|
+        request.body.to_s.empty? && without_workspace_auth?(request)
+      end.to_return(api_envelope([]))
+
+      expect(resource.stop_reminders(signer_access_code: 'code')).to eq([])
+    end
+
+    it 'rejects nil and blank signer access codes before sending a request' do
+      [nil, '  '].each do |code|
+        expect { resource.stop_reminders(signer_access_code: code) }
+          .to raise_error(Assinafy::ValidationError, /Signer access code/)
+      end
+
+      expect(a_request(:put, "#{base_url}/signers/stop-reminders")).not_to have_been_made
+    end
+  end
+
   describe '#verify_email' do
     it 'sends the access code and OTP in their documented locations and handles no-data success' do
       stub_request(:post, "#{base_url}/verify")

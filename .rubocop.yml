@@ -76,10 +76,6 @@ Style/GuardClause:
 Style/IfUnlessModifier:
   Enabled: false
 
-Naming/AccessorMethodName:
-  Exclude:
-    - 'lib/assinafy/resources/auth_resource.rb'
-
 Naming/PredicateMethod:
   Enabled: false
 

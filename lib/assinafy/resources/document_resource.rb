@@ -11,7 +11,8 @@ module Assinafy
       FAILED_STATUSES  = %w[failed rejected_by_signer rejected_by_user expired].freeze
       ARTIFACT_TYPES   = %w[original certificated certificate-page bundle pades].freeze
       UPLOAD_EXTENSIONS = %w[.pdf .doc .docx .odt].freeze
-      private_constant :UPLOAD_EXTENSIONS
+      WORKSPACE = Object.new.freeze
+      private_constant :UPLOAD_EXTENSIONS, :WORKSPACE
 
       # Upload a PDF, or a Word or OpenDocument text file (`.doc`, `.docx`, `.odt`) that the API
       # converts to PDF, and create a document.
@@ -223,6 +224,7 @@ module Assinafy
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       # @param expand [String, Array<String>, nil] `envelope_id`, `envelope`, or both comma-separated
+      # @param signer_access_code [String] optional signer credential; nil or blank raises when supplied
       # @see GET /documents/{document_id}
       # @example Fetch a document
       #   # Request: GET /documents/{document_id}
@@ -254,12 +256,17 @@ module Assinafy
       #     'created_at' => '2026-06-05T21:21:12Z',
       #     'updated_at' => '2026-06-05T21:21:15Z'
       #   }
-      def details(document_id, expand: nil)
+      # @example Fetch a document as its signer without workspace credentials
+      #   client.documents.details('document-id', signer_access_code: 'signer-access-code')
+      def details(document_id, expand: nil, signer_access_code: WORKSPACE)
         doc_id = require_id(document_id, 'Document ID')
         expansions = document_expansions(expand)
+        access_code = document_access_code(signer_access_code)
+        raise ValidationError.new('expand requires workspace authentication') if access_code && expansions
 
         call('Failed to fetch document details') do
-          http_get("documents/#{doc_id}", { expand: expansions })
+          http_get("documents/#{doc_id}", { expand: expansions, signer_access_code: access_code },
+                   workspace_auth: access_code.nil?)
         end
       end
 
@@ -369,6 +376,7 @@ module Assinafy
       # @param document_id   [String]
       # @param artifact_name [String] `original`, `certificated`, `certificate-page`, `pades`, or
       #   `bundle` (default `certificated`)
+      # @param signer_access_code [String] optional signer credential; signer access permits only `original`
       # @return [String] binary PDF body
       # @raise [Assinafy::ValidationError] on an invalid ID or unknown artifact
       # @see GET /documents/{document_id}/download/{artifact_name}
@@ -380,14 +388,22 @@ module Assinafy
       #   bytes.class      # => String
       #   bytes.bytesize   # => 607
       #   File.binwrite('original.pdf', bytes)
+      # @example Download the original as its signer
+      #   client.documents.download('document-id', signer_access_code: 'signer-access-code')
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ApiError] on an unsuccessful API response
-      def download(document_id, artifact_name = 'certificated')
+      def download(document_id, artifact_name = nil, signer_access_code: WORKSPACE)
         doc_id = require_id(document_id, 'Document ID')
-        art    = require_one_of(artifact_name, ARTIFACT_TYPES, 'artifact')
+        access_code = document_access_code(signer_access_code)
+        artifact_name ||= access_code ? 'original' : 'certificated'
+        art = require_one_of(artifact_name, ARTIFACT_TYPES, 'artifact')
+        if access_code && art != 'original'
+          raise ValidationError.new('Signer access can download only the original artifact')
+        end
 
         call_binary('Failed to download document') do
-          http_get("documents/#{doc_id}/download/#{art}")
+          http_get("documents/#{doc_id}/download/#{art}", { signer_access_code: access_code },
+                   workspace_auth: access_code.nil?)
         end
       end
 
@@ -399,6 +415,7 @@ module Assinafy
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       # @param artifact [String, nil] `certificated` renders signatures and stamps; other values use the original
+      # @param signer_access_code [String] optional signer credential; signed renders require workspace access
       # @note Signed renders require a certificated document and workspace credentials. Rendering can answer
       #   503 with Retry-After; the SDK does not retry. Do not cache signed renders.
       # @see GET /documents/{document_id}/thumbnail
@@ -410,12 +427,17 @@ module Assinafy
       #   bytes.class               # => String
       #   bytes.byteslice(0, 4)     # => "\xFF\xD8\xFF\xE0" (JPEG magic bytes)
       #   File.binwrite('thumb.jpg', bytes)
-      def thumbnail(document_id, artifact: nil)
+      def thumbnail(document_id, artifact: nil, signer_access_code: WORKSPACE)
         require_string(artifact, 'Artifact') unless artifact.nil?
         doc_id = require_id(document_id, 'Document ID')
+        access_code = document_access_code(signer_access_code)
+        if access_code && artifact == 'certificated'
+          raise ValidationError.new('Signed renders require workspace authentication')
+        end
 
         call_binary('Failed to download document thumbnail') do
-          http_get("documents/#{doc_id}/thumbnail", { artifact: artifact })
+          http_get("documents/#{doc_id}/thumbnail", { artifact: artifact, signer_access_code: access_code },
+                   workspace_auth: access_code.nil?)
         end
       end
 
@@ -428,6 +450,7 @@ module Assinafy
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       # @param artifact [String, nil] `certificated` renders signatures and stamps; other values use the original
+      # @param signer_access_code [String] optional signer credential; signed renders require workspace access
       # @note Signed renders require a certificated document and workspace credentials. Rendering can answer
       #   503 with Retry-After; the SDK does not retry. Certificate pages have no page ID.
       #   Digital-certificate seals are visible only in the pades artifact. Do not cache signed renders.
@@ -440,13 +463,18 @@ module Assinafy
       #   # Response: raw image bytes (NOT a JSON envelope):
       #   bytes.class      # => String
       #   File.binwrite('page-1.png', bytes)
-      def download_page(document_id, page_id, artifact: nil)
+      def download_page(document_id, page_id, artifact: nil, signer_access_code: WORKSPACE)
         require_string(artifact, 'Artifact') unless artifact.nil?
         doc_id = require_id(document_id, 'Document ID')
         pid    = require_id(page_id, 'Page ID')
+        access_code = document_access_code(signer_access_code)
+        if access_code && artifact == 'certificated'
+          raise ValidationError.new('Signed renders require workspace authentication')
+        end
 
         call_binary('Failed to download page') do
-          http_get("documents/#{doc_id}/pages/#{pid}/download", { artifact: artifact })
+          http_get("documents/#{doc_id}/pages/#{pid}/download",
+                   { artifact: artifact, signer_access_code: access_code }, workspace_auth: access_code.nil?)
         end
       end
 
@@ -1023,6 +1051,10 @@ module Assinafy
       end
 
       private
+
+      def document_access_code(signer_access_code)
+        signer_access_code.equal?(WORKSPACE) ? nil : require_signer_access_code(signer_access_code)
+      end
 
       def document_expansions(expand)
         return nil if expand.nil?

@@ -9,19 +9,21 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
   end
 
   it 'creates with a per-request idempotency header and preserves a zero credit ceiling' do
+    request_payload = payload.merge(reminder: 'daily', max_total_credits: 0)
     request = stub_request(:post, base_url)
-              .with(body:    payload.merge(max_total_credits: 0).to_json,
+              .with(body:    request_payload.to_json,
                     headers: { 'X-Api-Key' => 'test-key', 'Idempotency-Key' => 'once' })
               .to_return(api_envelope(envelope))
-    expect(resource.create(payload.merge(max_total_credits: 0), idempotency_key: 'once')).to eq(envelope)
+    expect(resource.create(request_payload, idempotency_key: 'once')).to eq(envelope)
     expect(request).to have_been_requested.once
     expect(resource.instance_variable_get(:@connection).headers).not_to have_key('Idempotency-Key')
   end
 
   it 'estimates the same payload without creating an envelope' do
     cost = { 'total_credits' => 1.5, 'has_sufficient_resources' => true }
-    stub_request(:post, "#{base_url}/estimate-cost").with(body: payload.to_json).to_return(api_envelope(cost))
-    expect(resource.estimate_cost(payload)).to eq(cost)
+    with_reminder = payload.merge(reminder: 'weekly')
+    stub_request(:post, "#{base_url}/estimate-cost").with(body: with_reminder.to_json).to_return(api_envelope(cost))
+    expect(resource.estimate_cost(with_reminder)).to eq(cost)
   end
 
   it 'lists paginated envelopes with the workspace override and filters' do
@@ -89,7 +91,7 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
 
   it 'rejects invalid creation shapes before any charge' do
     [{ name: '' }, { name: '<bad>' }, { message: false }, { signers: [] }, { documents: [] },
-     { signers: [{ id: 'signer', step: 1 }] }, { max_total_credits: -1 },
+     { signers: [{ id: 'signer', step: 1 }] }, { max_total_credits: -1 }, { reminder: 'monthly' },
      { documents: [{ id: 'doc', signer_ids: ['other'] }] }].each do |invalid|
       expect { resource.create(payload.merge(invalid)) }.to raise_error(Assinafy::ValidationError)
     end
@@ -147,6 +149,7 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
 
   it 'schedules the same envelope payload without an idempotency header' do
     time = (Time.now + 7200).utc.iso8601
+    payload[:reminder] = 'daily'
     request = stub_request(:post, base_url.sub('/envelopes', '/scheduled-sends'))
               .with(body: payload.merge(send_at: time).to_json) do |req|
                 !req.headers.key?('Idempotency-Key') && req.headers['X-Api-Key'] == 'test-key'

@@ -1,7 +1,7 @@
 # Assinafy Ruby SDK API Reference
 
-> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-02 from
-> `https://api.assinafy.com.br/v1/docs/openapi.json` (112 paths, 147 operations, 62 schemas).
+> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-08 from
+> `https://api.assinafy.com.br/v1/docs/openapi.json` (113 paths, 148 operations, 62 schemas).
 > `scripts/check_api_contract.rb` validates contract compatibility weekly. The four Authentication operations
 > (login and password management) are intentionally not wrapped: integrations
 > authenticate with an API key or an OAuth client created in the Assinafy app.
@@ -24,10 +24,10 @@ Required parameters and object properties are marked with `*`.
   regardless of scope. A missing scope answers `403` with a `WWW-Authenticate` challenge naming it, which the
   SDK exposes as `ApiError#context[:www_authenticate]` on every resource: reconnect with that scope added rather
   than retrying. Store the `code_verifier`, `state`, and expected issuer with each authorization attempt — the
-  issuer of the authorization server it uses (`https://auth.assinafy.com.br` in production; another environment
+  issuer of the authorization server it uses (`https://auth.assinafy.com.br` by default; a configured server
   publishes its own in its discovery metadata). Check `state` and `iss` against those stored values on
   the callback before anything else, including an `error=` return, and keep refresh tokens out of logs.
-- Signer-facing operations use the one-time `signer-access-code` query parameter where shown. Never log, commit,
+- Signer-facing operations use the `signer-access-code` query parameter where shown. Never log, commit,
   or place API keys, bearer tokens, signer codes, or real recipient addresses in examples or fixtures.
 - Webhook endpoint signing secrets (`whsec_...`) are readable only with an API key.
   OAuth applications with `webhooks:write` can rotate secrets and must store the returned value. Treat them like API keys. Verify every delivery with
@@ -54,7 +54,7 @@ Required parameters and object properties are marked with `*`.
 | POST | `/v1/accounts` | `AccountResource#create` | Bearer token or `X-Api-Key` | None | required; `application/json` object { `name*`: string; `notification_sender_type`: string (`"User"`, `"Account"`) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Account`](#account) } |
 | GET | `/v1/documents/{documentId}/activities` | `DocumentResource#activities` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentActivity`](#documentactivity)> } |
 | GET | `/v1/assignments` | `AssignmentResource#list` | Bearer token or `X-Api-Key` | query `accountId`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Assignment`](#assignment)> } |
-| POST | `/v1/documents/{documentId}/assignments` | `AssignmentResource#create` | Bearer token or `X-Api-Key` | path `documentId*`: string | required; `application/json` object { `method*`: string (`"virtual"`, `"collect"`); `signers*`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)>; `embedded`: boolean; `step`: integer; `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }>; `entries`: Array<object { `page_id`: string; `fields`: Array<object> }>; `message`: string; `expires_at`: string (format: date-time); `copy_receivers`: Array<string>; `max_total_credits`: number } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
+| POST | `/v1/documents/{documentId}/assignments` | `AssignmentResource#create` | Bearer token or `X-Api-Key` | path `documentId*`: string | required; `application/json` object { `method*`: string (`"virtual"`, `"collect"`); `signers*`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)>; `embedded`: boolean; `step`: integer; `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }>; `entries`: Array<object { `page_id`: string; `fields`: Array<object> }>; `message`: string; `expires_at`: string (format: date-time); `copy_receiver_ids`: Array<string>; `reminder`: string or null (`"daily"`, `"weekly"`); `max_total_credits`: number } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
 | POST | `/v1/documents/{documentId}/assignments/estimate-cost` | `AssignmentResource#estimate_cost` | Bearer token or `X-Api-Key` | path `documentId*`: string | required; `application/json` object { `method`: string (`"virtual"`, `"collect"`); `signers`: Array<object { `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> }>; `entries`: Array<object> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
 | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` | `AssignmentResource#resend_notification` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `is_sent`: boolean; `document_id`: string; `signer_id`: string } } |
 | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost` | `AssignmentResource#estimate_resend_cost` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`ResendCostEstimate`](#resendcostestimate) } |
@@ -150,6 +150,7 @@ Required parameters and object properties are marked with `*`.
 | POST | `/v1/verify` | `SignerResource#verify_email` | signer access code | None | required; `application/json` object { `verification-code*`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | PUT | `/v1/documents/{documentId}/signers/confirm-data` | `SignerResource#confirm_data` | signer access code | path `documentId*`: string | required; `application/json` object { `email`: string (format: email); `whatsapp_phone_number`: string; `has_accepted_terms`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | PUT | `/v1/signers/accept-terms` | `SignerResource#accept_terms` | signer access code | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `full_name*`: string; `email*`: string or null (format: email); `has_accepted_terms*`: boolean } } |
+| PUT | `/v1/signers/stop-reminders` | `SignerResource#stop_reminders` | signer access code | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | POST | `/v1/signature` | `SignerResource#upload_signature` | signer access code | query `type`: string<br>query `reuse`: boolean | required; `image/png` string (format: binary); `image/jpeg` string (format: binary) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | GET | `/v1/signature/{signatureType}` | `SignerResource#download_signature` | signer access code | path `signatureType*`: string | None | `200` `image/*` string (format: binary) |
 | GET | `/v1/signers/{signerId}/documents` | `SignerDocumentResource#list` | signer access code or Bearer token or `X-Api-Key` | path `signerId*`: string<br>query `envelope_id`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document)> } |
@@ -258,7 +259,9 @@ it from the client default or the per-call override.
 
 ### Assignment optional fields
 
-`message` must be a string; `expires_at` must be an ISO 8601 timestamp with a timezone at least one hour in the future, and `copy_receivers` must be an array of non-empty signer IDs.
+`message` must be a string; `expires_at` must be an ISO 8601 timestamp with a timezone at least one hour in the
+future; `copy_receiver_ids` must be an array of non-empty signer IDs; and `reminder`, when present, must be
+`daily` or `weekly`. The Ruby `copy_receivers:` option is translated to `copy_receiver_ids` on the wire.
 `AssignmentResource.build_payload` rejects other shapes locally, so `Client#upload_and_request_signatures`
 fails before it uploads a document or creates signers.
 
@@ -512,11 +515,17 @@ expiry email with the document name and sender, without a link/file, independent
 policy. Change them only while the document is open. A signer who is also a watcher receives both emails.
 
 `documents.notification_history(id)` adds nullable delivery/open timestamps to each signer's records.
-Opens can come from link scanners or mail clients and are not proof of human reading. Envelope reminders
+Opens can come from link scanners or mail clients and are not proof of human reading. Manual envelope reminders
 have `envelopes.estimate_resend_cost(id, signer_id)`; one reminder covers the whole envelope and returns
-`ResendCostEstimate` (`total`, not `total_credits`). An estimate does not check timing eligibility.
-Reminders refuse expired requests, repeats within two minutes, or more than ten reminders in 24 hours;
-reminders through the envelope and its documents share that limit.
+`ResendCostEstimate` (`total`, not `total_credits`). An estimate does not check timing eligibility. Manual reminders
+refuse expired requests, repeats within two minutes, or more than ten reminders in 24 hours; envelope and document
+reminders share that limit.
+
+Creation accepts `reminder: 'daily'` or `'weekly'` for automatic email reminders on weekdays from 09:00 to 18:00
+São Paulo time, at most five per signer. Envelope reminders cover all remaining documents and later additions.
+They are unavailable on the Free plan and stop on completion, closure, deadline, permanent bounce, spam report,
+or `signers.stop_reminders(signer_access_code:)`. Stopping is idempotent and leaves manual reminders and the
+deadline notice enabled.
 
 ### Signing and explicit empty values
 
@@ -1071,6 +1080,7 @@ An envelope as sent: on creation, and to estimate what creating it would cost.
 | --- | --- | --- |
 | `name` * | string (min length: 1) (max length: 255) | What the invitation calls what is being signed, in place of a document's name. `<` is refused (`400`). Example: `"Contrato de prestação de serviços"`. |
 | `message` | string or null | Optional message sent to every signer; their invitation adds the names of the documents they are on. Example: `"Segue o contrato e seus anexos."`. |
+| `reminder` | string or null (`"daily"`, `"weekly"`) | Automatic email reminders for the whole envelope. Each signer receives one for all remaining documents, at most five; later documents inherit the setting. The Free plan answers `403 PlanRestricted`. Example: `"weekly"`. |
 | `max_total_credits` | number (min: 0) | Optional ceiling on what this request may spend, as on an assignment: refused with `409` and code `CreditCeilingExceeded`, nothing created or charged, when the envelope's total credits are above it. A value that is not a number of credits, zero or more, answers `400`; numeric text counts, as a form-encoded body sends it. The estimate ignores it. Example: `1.5`. |
 | `signers` * | Array<object { `id*`: string (min length: 1); `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `embedded`: boolean }> (min items: 1) (max items: 20) | Every signer of the envelope, once, by id: up to 20. They all sign at once: an envelope takes no `step`. |
 | `signers[].id` * | string (min length: 1) | An existing signer's ID. Example: `"fa8c140cb49b79f940aab95fddd"`. |

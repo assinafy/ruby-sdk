@@ -67,7 +67,7 @@ module Assinafy
       # Call this on your OAuth callback, after checking that the returned
       # `state` and `iss` match the values you stored for this authorization
       # attempt (`iss` is the issuer of the authorization server it used,
-      # {Assinafy::OAuth::AUTHORIZATION_SERVER} in production). The code is
+      # {Assinafy::OAuth::AUTHORIZATION_SERVER} by default). The code is
       # single-use and expires 60 seconds after approval: exchange it at once,
       # and never retry. `code_verifier` must be the exact value whose
       # challenge was sent to {Assinafy::OAuth.authorization_url} — the SDK

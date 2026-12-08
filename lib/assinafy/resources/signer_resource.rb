@@ -366,6 +366,29 @@ module Assinafy
         end
       end
 
+      # Stop automatic email reminders for this signing request. For an envelope,
+      # this stops them for the whole envelope. Manual and deadline notices continue.
+      # Repeating the request has no additional effect.
+      #
+      # @param signer_access_code [String]
+      # @return [Array] empty Array on success
+      # @raise [Assinafy::ApiError] when the request is unavailable or signer access has closed
+      # @raise [Assinafy::NetworkError] on transport or TLS failure
+      # @raise [Assinafy::ValidationError] on an invalid access code
+      # @see PUT /signers/stop-reminders
+      # @example Stop automatic reminders with signer-only authentication
+      #   client.signers.stop_reminders(signer_access_code: 'signer-access-code')
+      #   # PUT /signers/stop-reminders?signer-access-code=signer-access-code
+      #   # Body: none
+      #   # => []
+      def stop_reminders(signer_access_code:)
+        code = require_signer_access_code(signer_access_code)
+
+        call_array('Failed to stop signer reminders') do
+          http_put('signers/stop-reminders', nil, { signer_access_code: code }, workspace_auth: false)
+        end
+      end
+
       # Verify the signer's Email or Whatsapp one-time code.
       #
       # @param verification_code  [String]

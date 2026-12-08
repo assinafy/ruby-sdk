@@ -2,6 +2,26 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.5.0] - 2026-12-08
+
+### Added
+
+- Assignments, envelopes, scheduled sends and `Client#upload_and_request_signatures` accept `reminder: 'daily'`
+  or `'weekly'` for automatic email reminders.
+- `SignerResource#stop_reminders` lets a signer stop automatic reminders with their signer access code.
+- Document details, original downloads, thumbnails and page images accept signer access-code authentication.
+
+### Changed
+
+- Release checks validate the shipped RBS signatures and the published API contract before packaging.
+- Development and CI use WebMock 4.x and `ruby/setup-ruby` 1.348.0.
+
+### Fixed
+
+- Assignment copy recipients use the API's `copy_receiver_ids` request property while the existing
+  `copy_receivers:` Ruby option remains supported.
+- Assignment cost estimates send only the fields accepted by the estimate endpoint.
+
 ## [2.4.1] - 2026-12-02
 
 ### Changed

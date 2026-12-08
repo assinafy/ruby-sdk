@@ -137,6 +137,7 @@ request = {
   signers:           [{ id: signer.fetch('id'), verification_method: 'Email', notification_methods: ['Email'] }],
   message:           'Please review and sign.',
   expires_at:        (Time.now + 7 * 86_400).utc.iso8601,
+  reminder:          'weekly',
   max_total_credits: 2
 }
 
@@ -171,7 +172,8 @@ capacity (`AssignmentResource::SIGNER_CAPACITIES`). The SDK checks all of this l
   carries the qualified signature.
 - **Signer side:** calls take `signer_access_code:` and never send workspace credentials. Virtual assignments
   sign with `assignments.sign(document_id, assignment_id, [], signer_access_code:)`; collect assignments first
-  store signature and initial images (PNG or JPEG) and send the field values.
+  store signature and initial images (PNG or JPEG) and send the field values. The same code authenticates
+  `documents.details`, original downloads, thumbnails and pages; expansions and signed renders remain workspace-only.
 
 ### Templates, envelopes and scheduled sends
 
@@ -180,7 +182,7 @@ client.documents.create_from_template('template-id', [{ role_id: 'role-id', id: 
                                       { name: 'Contract', idempotency_key: 'request-id' })
 
 envelope = client.envelopes.create(
-  { name: 'Agreement and annex', signers: [{ id: signer.fetch('id') }],
+  { name: 'Agreement and annex', reminder: 'weekly', signers: [{ id: signer.fetch('id') }],
     documents: [{ id: 'document-1', signer_ids: [signer.fetch('id')] },
                 { id: 'document-2', signer_ids: [signer.fetch('id')] }] },
   idempotency_key: 'request-id'
@@ -194,6 +196,9 @@ A template document starts `uploaded` with `assignment: nil`; follow it until `p
 up to 20 documents and 20 signers, and `envelopes.schedule` schedules one. A scheduled send creates and charges
 nothing until delivery, one hour to 90 days ahead. Keep the same idempotency key after a lost response;
 `max_total_credits` refuses a creation above the approved cost with `409 CreditCeilingExceeded`.
+
+`reminder: 'daily'` or `'weekly'` schedules at most five automatic reminders per Email signer. A signer stops them
+with `client.signers.stop_reminders(signer_access_code:)`; manual reminders and the deadline notice continue.
 
 `documents.set_watchers` adds up to ten contacts who receive the final status, `documents.signer_capacities` reads
 `sign_as`, and `documents.notification_history` reports delivery and opens.

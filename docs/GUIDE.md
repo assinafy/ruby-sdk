@@ -59,7 +59,7 @@ redirect_to Assinafy::OAuth.authorization_url(
 ```
 
 The `code_challenge` is derived from the verifier; the verifier itself never appears in the URL.
-`Assinafy::OAuth::AUTHORIZATION_SERVER` is the production issuer. For another environment, pass the
+`Assinafy::OAuth::AUTHORIZATION_SERVER` is the default issuer. For a configured authorization server, pass the
 `authorization_endpoint:` its discovery metadata publishes and store that server's issuer instead.
 
 **2. Validate the callback and exchange the code.** Check `state` and `iss` against the values stored for this
@@ -301,7 +301,8 @@ assignment = client.assignments.create(
     { id: cert_signer.fetch('id'), verification_method: 'DigitalCertificate', notification_methods: ['Email'], step: 2 }
   ],
   message:    'Please review and sign.',
-  expires_at: '2099-12-31T23:59:00Z'
+  expires_at: '2099-12-31T23:59:00Z',
+  reminder:   'weekly'
 )
 assignment['signing_urls'] # => [{ 'signer_id' => 'signer-id', 'url' => 'https://.../sign/...' }, ...]
 ```
@@ -679,6 +680,7 @@ client.documents.upload({ buffer: pdf_bytes, file_name: 'contract.pdf' })
 client.documents.rename('document-id', 'renamed.pdf')        # PATCH /documents/{id}
 client.documents.get('document-id')                          # alias of .details
 client.documents.details('document-id', expand: ['envelope_id', 'envelope'])
+client.documents.details('document-id', signer_access_code: 'code') # signer auth; no workspace credentials
 client.documents.wait_until_ready('document-id', max_wait_seconds: 60)
 client.documents.activities('document-id')
 client.documents.activities_page('document-id', sort: '-id', page: 1, per_page: 20)
@@ -688,6 +690,9 @@ client.documents.download('document-id', 'certificated')     # binary PDF
 client.documents.download('document-id', 'pades')            # signed PAdES artifact
 client.documents.download_page('document-id', 'page-id')
 client.documents.download_page('document-id', 'page-id', artifact: 'certificated')
+client.documents.download('document-id', signer_access_code: 'code') # signer auth; original only
+client.documents.thumbnail('document-id', signer_access_code: 'code')
+client.documents.download_page('document-id', 'page-id', signer_access_code: 'code')
 client.documents.cancel('document-id')                       # stop signing and keep the document
 client.documents.delete('document-id')                       # cancels a pending document first
 client.documents.verify('signature-hash')
@@ -717,6 +722,8 @@ pagination headers so callers can traverse every event. Signed thumbnails/pages 
 with workspace credentials. The first render can wait up to thirty seconds, then return `503` with `Retry-After`;
 the SDK does not retry. These renders carry `Cache-Control: no-store`. Certificate pages have no document page
 IDs, and the qualified certificate seal is available in the `pades` artifact.
+Signer access-code authentication is also accepted by details, original downloads, thumbnails and page images;
+document expansions and `artifact: 'certificated'` still require workspace authentication.
 
 ### Envelopes
 
@@ -726,6 +733,7 @@ assignment, status and artifacts. All envelope signers sign in parallel; no `ste
 ```ruby
 request = {
   name: 'Agreement and annex',
+  reminder: 'weekly',
   signers: [{ id: 'signer-id', verification_method: 'Email', notification_methods: ['Email'] }],
   documents: [
     { id: 'agreement-id', signer_ids: ['signer-id'] },
@@ -761,7 +769,7 @@ ambiguous response. `max_total_credits` prevents creating or charging an envelop
 
 ```ruby
 scheduled = client.assignments.schedule(
-  'document-id', { signers: [{ id: 'signer-id', sign_as: 'Witness' }], max_total_credits: 1 },
+  'document-id', { signers: [{ id: 'signer-id', sign_as: 'Witness' }], reminder: 'weekly', max_total_credits: 1 },
   send_at: (Time.now + 7200).iso8601
 )
 # => { 'id' => 'send-id', 'type' => 'assignment', 'document_ids' => ['document-id'],
@@ -798,8 +806,11 @@ Only pending sends can be cancelled or sent now. Scheduling does not accept idem
 the sender's statement on the certificate and is read separately, not from ordinary assignments or webhooks.
 Watchers are up to ten workspace contacts with email, editable until the document ends. They receive a terminal
 status email without a document link/file, independently of workspace notification policy. Delivery/open times
-are nullable; an open is a hint, not proof a human read the invitation. Reminder estimates do not check eligibility;
-reminders are limited to one per two minutes and ten per 24 hours, shared across an envelope's documents.
+are nullable; an open is a hint, not proof a human read the invitation. Manual reminder estimates do not check
+eligibility; manual reminders are limited to one per two minutes and ten per 24 hours, shared across an envelope's
+documents. `reminder: 'daily'` or `'weekly'` schedules automatic email reminders on assignment, envelope or
+scheduled-send creation: weekdays from 09:00 to 18:00 São Paulo time, at most five per signer. They are unavailable
+on the Free plan. A signer stops them with `signers.stop_reminders`; manual reminders and the deadline notice remain.
 
 ### Embedded signing
 
@@ -879,6 +890,7 @@ name/government-ID changes belong in workspace signer updates.
 ```ruby
 client.signers.self_data(signer_access_code: 'code') # includes has_signature, has_initial, is_signature_reusable
 client.signers.accept_terms(signer_access_code: 'code')
+client.signers.stop_reminders(signer_access_code: 'code') # [] and idempotent; an envelope stops as a whole
 client.signers.verify_email(verification_code: '123456', signer_access_code: 'code')
 client.signers.confirm_data('document-id', { email: 'alice@example.com', has_accepted_terms: true }, signer_access_code: 'code')
 client.signers.upload_signature(png_bytes, signer_access_code: 'code', type: 'signature', content_type: 'image/png')
@@ -898,7 +910,8 @@ client.assignments.create(
   signers:        [{ id: 'signer-1', verification_method: 'Email', notification_methods: ['Email'], step: 1 }],
   message:        'Please sign',
   expires_at:     '2099-12-31T23:59:00Z',
-  copy_receivers: ['cc-signer-id']
+  copy_receivers: ['cc-signer-id'], # sent as copy_receiver_ids
+  reminder:       'weekly'
 )
 
 # Collect (positioned fields)

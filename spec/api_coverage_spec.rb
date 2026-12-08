@@ -128,6 +128,8 @@ RSpec.describe Assinafy::Client, type: :coverage_matrix do
        'SignerResource#start_identity_verification'],
       ['PUT',    '/signers/accept-terms',
        'SignerResource#accept_terms'],
+      ['PUT',    '/signers/stop-reminders',
+       'SignerResource#stop_reminders'],
       ['POST',   '/verify',
        'SignerResource#verify_email'],
       ['PUT',    '/documents/{documentId}/signers/confirm-data',

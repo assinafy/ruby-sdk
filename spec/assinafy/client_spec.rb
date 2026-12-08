@@ -305,7 +305,8 @@ RSpec.describe Assinafy::Client do
     end
 
     it 'preflights the assignment options before uploading' do
-      [{ message: 123 }, { expires_at: 20_261_231 }, { copy_receivers: 'cc-1' }, { copy_receivers: [''] }].each do |bad|
+      [{ message: 123 }, { expires_at: 20_261_231 }, { copy_receivers: 'cc-1' }, { copy_receivers: [''] },
+       { reminder: 'monthly' }].each do |bad|
         expect do
           client.upload_and_request_signatures(source: pdf_source, signers: signers, **bad)
         end.to raise_error(Assinafy::ValidationError)
@@ -315,7 +316,7 @@ RSpec.describe Assinafy::Client do
       expect(a_request(:post, "#{base_url}/accounts/acc/signers")).not_to have_been_made
     end
 
-    it 'sends copy_receivers and expires_at through to the assignment body' do
+    it 'sends copy receivers, reminder and expires_at through to the assignment body' do
       stub_upload
       stub_ready
       stub_signers
@@ -323,15 +324,16 @@ RSpec.describe Assinafy::Client do
 
       client.upload_and_request_signatures(
         source: pdf_source, signers: signers,
-        expires_at: '2099-12-31T23:59:00Z', copy_receivers: %w[cc-1]
+        expires_at: '2099-12-31T23:59:00Z', copy_receivers: %w[cc-1], reminder: 'weekly'
       )
 
       expect(
         a_request(:post, "#{base_url}/documents/doc-1/assignments").with(
           body: hash_including(
-            'signers'        => [{ 'id' => 'signer-1' }],
-            'expires_at'     => '2099-12-31T23:59:00Z',
-            'copy_receivers' => %w[cc-1]
+            'signers'           => [{ 'id' => 'signer-1' }],
+            'expires_at'        => '2099-12-31T23:59:00Z',
+            'copy_receiver_ids' => %w[cc-1],
+            'reminder'          => 'weekly'
           )
         )
       ).to have_been_made

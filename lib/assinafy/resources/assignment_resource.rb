@@ -9,8 +9,9 @@ module Assinafy
     # See https://api.assinafy.com.br/v1/docs#assignment for the full
     # documentation of these endpoints.
     class AssignmentResource < BaseResource
-      OPTIONAL_FIELDS   = %i[message expires_at copy_receivers max_total_credits].freeze
+      OPTIONAL_FIELDS   = %i[message expires_at reminder max_total_credits].freeze
       METHODS           = %w[virtual collect].freeze
+      REMINDERS         = %w[daily weekly].freeze
       DIGITAL_CERTIFICATE_REQUIRES_VIRTUAL = 'digital_certificate_requires_virtual'
 
       # How a signer's identity is verified before they may sign, set per signer
@@ -85,14 +86,16 @@ module Assinafy
         #     signers:        [{ id: "s1", verification_method: "Email", notification_methods: ["Email"], step: 1 }],
         #     message:        "Please sign",
         #     expires_at:     "2099-12-31T23:59:00Z",
-        #     copy_receivers: ["copy-signer-id"]
+        #     copy_receivers: ["copy-signer-id"],
+        #     reminder: "weekly"
         #   )
         #   # => {
         #   #   "method"     => "virtual",
         #   #   "signers"    => [{ "id" => "s1", "verification_method" => "Email",
         #   #                      "notification_methods" => ["Email"], "step" => 1 }],
         #   #   "message"    => "Please sign", "expires_at" => "2099-12-31T23:59:00Z",
-        #   #   "copy_receivers" => ["copy-signer-id"]
+        #   #   "copy_receiver_ids" => ["copy-signer-id"],
+        #   #   "reminder" => "weekly"
         #   # }
         # @example Estimate-cost payload — method-only descriptor with no id (allow flag set)
         #   Assinafy::Resources::AssignmentResource.build_payload(
@@ -140,12 +143,18 @@ module Assinafy
           validate_signing_steps!(normalised, options)
           validate_collect_entries!(entries, normalised) if method == 'collect' && options.fetch(:require_signers, true)
           result[:signers] = normalised unless normalised.empty?
-          OPTIONAL_FIELDS.each { |key| result[key] = p[key] if p[key] }
+          add_optional_fields!(result, p)
           result[:entries] = entries if entries
           Utils.body_params(result)
         end
 
         private
+
+        def add_optional_fields!(result, payload)
+          OPTIONAL_FIELDS.each { |key| result[key] = payload[key] if payload[key] }
+          receivers = payload[:copy_receiver_ids] || payload[:copy_receivers]
+          result[:copy_receiver_ids] = receivers if receivers
+        end
 
         def validate_method!(method, signers, entries, payload, require_signers)
           require_one_of(method, METHODS, 'Assignment method')
@@ -161,9 +170,7 @@ module Assinafy
           raise ValidationError.new('entries are required for collect assignments')
         end
 
-        # `message`/`expires_at`/`copy_receivers` are forwarded verbatim, so a
-        # wrong type here would only fail server-side — after the caller has
-        # already uploaded a document and created signers.
+        # Reject malformed optional fields before callers upload a document or create signers.
         def validate_optional_fields!(payload)
           unless payload[:message].nil? || payload[:message].is_a?(String)
             raise ValidationError.new('message must be a String', { message: payload[:message] })
@@ -171,14 +178,15 @@ module Assinafy
 
           Utils.require_expiration(payload[:expires_at])
           Utils.require_credit_ceiling(payload[:max_total_credits])
+          require_one_of(payload[:reminder], REMINDERS, 'reminder') unless payload[:reminder].nil?
 
-          receivers = payload[:copy_receivers]
+          receivers = payload[:copy_receiver_ids] || payload[:copy_receivers]
           return if receivers.nil?
 
           unless receivers.is_a?(Array) && receivers.all? { |id| id.is_a?(String) && !id.strip.empty? }
             raise ValidationError.new(
-              'copy_receivers must be an Array of signer IDs',
-              { copy_receivers: receivers }
+              'copy_receiver_ids must be an Array of signer IDs',
+              { copy_receiver_ids: receivers }
             )
           end
         end
@@ -491,7 +499,8 @@ module Assinafy
       #   # }
       def estimate_cost(document_id, payload)
         doc_id = require_id(document_id, 'Document ID')
-        body   = self.class.build_payload(payload, allow_signers_without_id: true, require_signers: false)
+        estimate_options = { allow_signers_without_id: true, require_signers: false }
+        body = self.class.build_payload(payload, estimate_options).slice('method', 'signers', 'entries')
 
         call('Failed to estimate assignment cost') do
           http_post("documents/#{doc_id}/assignments/estimate-cost", body)
