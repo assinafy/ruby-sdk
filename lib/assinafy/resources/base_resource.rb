@@ -53,6 +53,11 @@ module Assinafy
         preferences
       end
 
+      def move_to_team(path, team_id)
+        require_id(team_id, 'Team ID') unless team_id.nil?
+        call('Failed to move team contents') { http_put(path, { team_id: team_id }) }
+      end
+
       def require_signer_access_code(value)
         require_string(value, 'Signer access code')
       end

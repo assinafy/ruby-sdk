@@ -33,6 +33,8 @@ The flow is authorization-code with **mandatory PKCE**; the authorization server
 | `templates:write` | Create, update, delete templates |
 | `account:read` | Read the workspace profile, theme, logo, webhook endpoints |
 | `webhooks:write` | Create, change, deactivate, and delete the workspace's webhook endpoints |
+| `teams:read` | List workspace teams |
+| `teams:write` | Manage teams, membership and bulk moves when authorized by an owner |
 | `openid` | Identify the user (`sub` claim) and enable `/oauth/userinfo` |
 | `profile` | Include the user's name in the claims |
 | `email` | Include the user's email and verification status in the claims |
@@ -184,10 +186,16 @@ and refresh. `client.oauth.token` accepts token exchange with `client_secret`, `
 `Assinafy::OAuthError` (a subclass of `Assinafy::ApiError`):
 
 ```ruby
+begin
+  tokens = Assinafy::Client.new.oauth.exchange_code(
+    code: code, client_id: client_id, code_verifier: verifier, redirect_uri: callback_url
+  )
 rescue Assinafy::OAuthError => e
   e.error             # => "invalid_grant"
   e.error_description # => "The authorization code is invalid or has expired."
   e.context[:www_authenticate] # on a 403, names the missing scope
+  raise
+end
 ```
 
 Any resource, not only these routes, puts that challenge in `context[:www_authenticate]`. Treat it as a prompt to
@@ -308,10 +316,17 @@ assignment['signing_urls'] # => [{ 'signer_id' => 'signer-id', 'url' => 'https:/
 ```
 
 `virtual` has no positioned fields and is required for `DigitalCertificate`; `collect` adds `entries` of
-positioned fields (see [Assignments](#assignments)). Both require a non-empty `signers` array. Steps are
+positioned fields (see [Assignments](#assignments)). Virtual requires a non-empty `signers` array.
+Collect infers signers from placed fields. List just the signers whose options change, or everyone if setting
+steps. Scheduled sends require an explicit list. Steps are
 all-or-none, positive, and contiguous from 1; equal steps sign in parallel, and each step is notified when the
-previous one finishes. A certificate signer is alone in its step. Deadlines are zoned ISO 8601 and at least one
-hour ahead.
+previous one finishes. A certificate signer is alone in its step. Deadlines must be at least one hour ahead and no later than
+`2106-02-07T06:28:15Z`. ISO timestamps without an offset use UTC. A date alone means 23:59 UTC.
+Assignment creation also accepts Unix seconds, with `0`, `''` or `nil` for no deadline.
+
+For collect estimates the SDK counts distinct field signers and supplies the default pricing descriptor
+for each inferred signer. A method-only estimate needs one descriptor per signer. Template estimates
+send only role IDs and methods. Keep names, email addresses, team IDs and idempotency keys for creation.
 
 For a template, bind one distinct signer to each role; processing creates the document's assignment:
 
@@ -609,6 +624,8 @@ See [Errors](#errors) for the full hierarchy.
 | `client.oauth`              | OAuth 2.1 token exchange, refresh, revocation, userinfo, discovery |
 | `client.accounts`           | Account CRUD, theme, KPI stats, brand logo                         |
 | `client.users`              | User profile, notification preferences, cross-account KPIs         |
+| `client.teams`              | Team visibility, membership, moves and deletion |
+| `client.scheduled_sends`    | List pending sends, cancel them or send now |
 | `client.documents`          | Upload, list, search, rename, download, delete, verify, tags       |
 | `client.envelopes`          | Send several documents together, estimate, reorder, cancel and download |
 | `client.contracts`          | Contract terms, amendments, renewals, terminations                 |
@@ -635,7 +652,7 @@ client.accounts.stats(granularity: 'monthly', month: '2026-06')  # account KPI r
 client.accounts.upload_logo({ file_path: './logo.png' })
 client.accounts.download_logo                          # raw bytes; raises ApiError on HTTP 404 when unset
 client.accounts.delete_logo
-client.accounts.usage # { 'plan' => ..., 'documents_renewal_date' => ..., 'balances' => { ... } }
+client.accounts.usage # plan, type, documents_renewal_date, balances and features (id, code and name)
 client.accounts.notification_policy # { 'editable' => true, 'owners_receive_all' => false, 'events' => { ... } }
 client.accounts.update_notification_policy(events: { SignerViewed: false }, owners_receive_all: true)
 ```
@@ -643,6 +660,66 @@ client.accounts.update_notification_policy(events: { SignerViewed: false }, owne
 Usage and notification policy are unavailable to third-party OAuth applications. Policy writes require an owner;
 they merge only supplied event flags. A disabled workspace event suppresses it across channels even when a
 member enables it. `SignerIdentityReviewRequired: false` disables only push; its email is always sent.
+
+### Account identity
+
+Workspace owners can read and save the person or company behind the account. OAuth apps receive `403`.
+Before the first save, all fields are null, including each address field. Provide the full required identity
+once, then send just the changes. The API validates the CPF or CNPJ and required address details.
+
+```ruby
+identity = client.accounts.identity
+client.accounts.update_identity(
+  name: 'Example', taxpayer_id: taxpayer_id, phone_number: phone_number, email: 'owner@example.com',
+  address: { line1: 'Rua Exemplo', house_number: '10', neighborhood: 'Centro', postal_code: postal_code }
+)
+client.accounts.update_identity(email: 'contact@example.com')
+# => AccountIdentity with the saved address and updated contact details
+```
+
+### Teams and visibility
+
+A team with `visibility: 'team'` shares its documents with its members. With `'sender'` each member sees
+only their own sends. Owners see every team. Hidden documents and envelopes are omitted from lists and
+return `404` on direct reads. On plans without Teams, creation and filing under a team return
+`403 PlanRestricted`. Existing restrictions remain until an owner removes them.
+
+```ruby
+client.teams.list # => Array of Team objects
+team = client.teams.create(name: 'Legal', visibility: 'sender')
+id = team.fetch('id')
+client.teams.update(id, name: 'Legal affairs')
+added = client.teams.add_members(id, [member_id]) # => { 'team' => ..., 'credentials' => [...] }
+client.documents.upload('contract.pdf', team_id: id)
+client.documents.create_from_template(template_id, [role_signer], team_id: id)
+client.documents.set_team(document_id, id)
+client.envelopes.set_team(envelope_id, id)
+```
+
+Pass the team at upload to avoid initial workspace-wide visibility. Moving a document in an envelope moves
+the envelope and its documents together. An owner can pass `nil` to make them visible to the entire workspace.
+A sender can move their own documents to a team they belong to. For envelopes this includes ownership of
+every document previously removed.
+
+```ruby
+client.teams.remove_member(id, member_id)
+client.teams.move(id, destination_id) # => { 'documents' => 2, 'envelopes' => 1 }
+client.teams.delete(id)              # => { 'deleted' => true } or 409 if contents remain
+```
+
+Bulk moves keep scheduled delivery times. For a single operation use `teams.delete(id, move_to: destination_id)`.
+Only `move_to: ''` explicitly clears the team on deletion. For `teams.move(id, nil)` the JSON destination is null.
+
+Only owners outside third-party OAuth apps may read or change how far an existing credential reaches.
+A `true` flag grants visibility across all teams and requires the Teams feature. A `false` flag follows
+the member's own access. OAuth apps get an empty `credentials` array from `add_members`.
+
+```ruby
+client.accounts.member_credentials(member_id)
+# => { 'api_key' => false, 'oauth_grants' => [{ 'id' => 'grant', 'client' => 'App', 'workspace_wide' => true }] }
+client.accounts.update_member_credentials(member_id, api_key: false, oauth_grants: { 'grant' => false })
+# => { 'api_key' => false, 'oauth_grants' => [{ 'id' => 'grant', 'client' => 'App', 'workspace_wide' => false }] }
+```
 
 ### Users
 
@@ -694,6 +771,7 @@ client.documents.download('document-id', signer_access_code: 'code') # signer au
 client.documents.thumbnail('document-id', signer_access_code: 'code')
 client.documents.download_page('document-id', 'page-id', signer_access_code: 'code')
 client.documents.cancel('document-id')                       # stop signing and keep the document
+client.documents.delete('upload-id', unassigned_only: true) # 409 DocumentAssigned if already assigned
 client.documents.delete('document-id')                       # cancels a pending document first
 client.documents.verify('signature-hash')
 client.documents.public_info('document-id')
@@ -887,6 +965,14 @@ name/government-ID changes belong in workspace signer updates.
 
 ### Signers (self-service, signer-access-code)
 
+Before verification the signer can choose the language for the signing page and future messages in this
+workspace. Regional variants normalize to `en` or `pt-BR`. API messages can also follow the request's
+`Accept-Language` header. Branch on the error code because message text can change.
+
+```ruby
+client.signers.set_language('en-US', signer_access_code: 'code') # => { 'language' => 'en' }
+```
+
 ```ruby
 client.signers.self_data(signer_access_code: 'code') # includes has_signature, has_initial, is_signature_reusable
 client.signers.accept_terms(signer_access_code: 'code')
@@ -1025,6 +1111,7 @@ client.webhooks.create_endpoint(url: 'https://example.com/webhooks/assinafy', em
 client.webhooks.get_endpoint('webhook-endpoint-id')
 client.webhooks.update_endpoint('webhook-endpoint-id', is_active: false)
 client.webhooks.delete_endpoint('webhook-endpoint-id')       # => nil
+client.webhooks.delete_endpoint_by_url(registered_url)         # => nil, 404 if absent
 client.webhooks.endpoint_secret('webhook-endpoint-id')       # => { 'secret' => 'whsec_...' }
 client.webhooks.rotate_endpoint_secret('webhook-endpoint-id')
 client.webhooks.rotate_endpoint_secret('webhook-endpoint-id', keep_previous: true) # 24-hour overlap

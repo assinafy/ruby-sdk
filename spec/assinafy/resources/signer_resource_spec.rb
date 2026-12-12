@@ -629,4 +629,20 @@ RSpec.describe Assinafy::Resources::SignerResource do
     expect { resource.update('signer-1', full_name: nil) }.to raise_error(Assinafy::ValidationError)
     expect { resource.create(full_name: 'Example', email: '') }.to raise_error(Assinafy::ValidationError)
   end
+
+  describe '#set_language' do
+    it 'uses only the signer query credential and returns the saved language' do
+      stub_request(:put, "#{base_url}/signers/language")
+        .with(query: { 'signer-access-code' => 'code' }, body: { language: 'en-US' }) do |request|
+          without_workspace_auth?(request)
+        end.to_return(api_envelope({ 'language' => 'en' }))
+
+      expect(resource.set_language('en-US', signer_access_code: 'code')).to eq('language' => 'en')
+    end
+
+    it 'requires a supported language and a signer code' do
+      expect { resource.set_language('fr', signer_access_code: 'code') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.set_language('pt-BR', signer_access_code: ' ') }.to raise_error(Assinafy::ValidationError)
+    end
+  end
 end

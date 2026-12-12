@@ -27,6 +27,8 @@ module Assinafy
     attr_reader :oauth
     # @return [Resources::AccountResource]
     attr_reader :accounts
+    # @return [Resources::TeamResource]
+    attr_reader :teams
     # @return [Resources::UserResource]
     attr_reader :users
     # @return [Resources::DocumentResource]
@@ -88,6 +90,7 @@ module Assinafy
 
       @oauth            = Resources::OAuthResource.new(@connection, nil, @logger)
       @accounts         = Resources::AccountResource.new(@connection, account_id, @logger)
+      @teams            = Resources::TeamResource.new(@connection, account_id, @logger)
       @users            = Resources::UserResource.new(@connection, nil, @logger)
       @documents        = Resources::DocumentResource.new(@connection, account_id, @logger)
       @contracts        = Resources::ContractResource.new(@connection, account_id, @logger)
@@ -160,15 +163,17 @@ module Assinafy
     # carry the assignment's per-signer keys: `verification_method`, `notification_methods`, `step`,
     # `sign_as` and `embedded`. The contact fields create the signer; the assignment keys go on the
     # assignment. Everything is validated before the upload, including that each signer has the
-    # contact its notification needs: `email` for Email (the default), `whatsapp_phone_number` for Whatsapp.
+    # government_id required for certificate or biometric verification and the contact for each notification:
+    # `email` for Email (the default), `whatsapp_phone_number` for Whatsapp.
     #
     # @param source         [String, Hash]   see {Resources::DocumentResource#upload}
     # @param signers        [Array<Hash>]    contact fields plus optional per-signer assignment keys
     # @param message        [String, nil]
     # @param wait_for_ready [Boolean]        poll until the document is metadata-ready (default true)
-    # @param expires_at     [String, nil]    ISO 8601 expiration for the assignment
+    # @param expires_at     [String, Integer, nil] ISO 8601 date, timestamp or Unix seconds
     # @param copy_receivers [Array<String>, nil] signer IDs that only receive copies
     # @param reminder       [String, nil] automatic email reminders: `daily` or `weekly`
+    # @param team_id        [String, nil]    file the upload under this team
     # @param account_id     [String, nil]    override the client default
     # @param max_total_credits [Numeric, String, nil] refuse the assignment when it would cost more credits
     # @return [Hash{Symbol=>Object}] `{ document: {Hash}, assignment: {Hash}, signer_ids: [String, ...] }`
@@ -238,7 +243,8 @@ module Assinafy
     #   # => the same { document:, assignment:, signer_ids: } Hash as above
     def upload_and_request_signatures(source:, signers:, message: nil,
                                       wait_for_ready: true, expires_at: nil,
-                                      copy_receivers: nil, reminder: nil, account_id: nil, max_total_credits: nil)
+                                      copy_receivers: nil, reminder: nil, account_id: nil,
+                                      team_id: nil, max_total_credits: nil)
       Validation.require_boolean(wait_for_ready, 'wait_for_ready')
       assignment_payload = { method: 'virtual', message: message, expires_at: expires_at,
                              copy_receivers: copy_receivers, reminder: reminder,
@@ -247,7 +253,7 @@ module Assinafy
 
       @logger.info("Starting upload and signature workflow for #{signers.length} signer(s)")
 
-      document = @documents.upload(source, { account_id: account_id }.compact)
+      document = @documents.upload(source, { account_id: account_id, team_id: team_id }.compact)
       signer_ids = []
 
       begin
@@ -324,6 +330,10 @@ module Assinafy
     # the assignment only after the document and signers already exist.
     def require_notification_contacts!(contacts, assignment_signers)
       contacts.zip(assignment_signers) do |contact, signer|
+        if Resources::AssignmentResource::HOSTED_VERIFICATION_METHODS.include?(signer['verification_method'])
+          Validation.require_string(contact['government_id'], 'Signer government_id')
+        end
+
         whatsapp = (signer['notification_methods']&.first || signer['verification_method']) == 'Whatsapp'
         field    = whatsapp ? 'whatsapp_phone_number' : 'email'
         next unless contact[field].to_s.strip.empty?

@@ -54,7 +54,6 @@ module Assinafy
         'page_id'  => 'pageId'
       }.freeze
       HOSTED_VERIFICATION_METHODS = %w[DigitalCertificate IdDocumentFaceMatchBasic].freeze
-      private_constant :HOSTED_VERIFICATION_METHODS
 
       class << self
         include Validation
@@ -66,13 +65,13 @@ module Assinafy
         # - `signers: [{ id:, verification_method:, notification_methods:, step:, embedded:, sign_as: }]`
         # - Legacy `signer_ids:`/`signerIds:` arrays of IDs
         #
-        # @note Creation requires top-level `signers` for both methods, and `collect` additionally
-        #   requires positioned `entries`. Estimates need signers for virtual and entries for collect.
+        # @note Virtual requires signers. Collect uses the signers on its fields. List a signer
+        #   explicitly to configure their verification, notification, step, capacity or embedding.
         # @param payload [Hash]
         # @param options [Hash]
         # @option options [Boolean] :allow_signers_without_id allow estimate-cost
         #   payloads where method-only signer descriptors carry no id
-        # @option options [Boolean] :require_signers (true) false for collect estimates without signer IDs
+        # @option options [Boolean] :require_signers require an explicit list for scheduled sends and envelopes
         # @option options [Boolean] :validate_steps (true) false when template role metadata is needed
         #   to distinguish signers from copy receivers; it also skips the check that a DigitalCertificate
         #   signer is alone in its step. Individual steps are always validated
@@ -127,21 +126,24 @@ module Assinafy
         #   #   }] }]
         #   # }
         def build_payload(payload, options = {})
-          p = Utils.clean_params(payload).transform_keys(&:to_sym) if payload.is_a?(Hash)
-          raise ValidationError.new('Assignment payload must be a Hash') unless p
+          p = Utils.clean_params(require_payload(payload, 'Assignment payload')).transform_keys(&:to_sym)
 
           signers = extract_signer_refs(p)
           entries = p[:entries]
-          method  = (p[:method] || 'virtual').to_s
+          method  = p.fetch(:method, 'virtual').to_s
 
-          validate_method!(method, signers, entries, p, options.fetch(:require_signers, true))
+          validate_method!(method, signers, entries, p, options[:require_signers])
           validate_optional_fields!(p)
 
           result = { method: method }
           normalised = signers.map { |ref| normalise_signer_ref(ref, options) }
           validate_certificate_method!(method, normalised)
           validate_signing_steps!(normalised, options)
-          validate_collect_entries!(entries, normalised) if method == 'collect' && options.fetch(:require_signers, true)
+          if method == 'collect' && normalised.all? { |signer| signer[:id] }
+            inferred = validate_collect_entries!(entries, normalised, options[:require_signers])
+            # Pricing needs one descriptor per signer, including those inferred from placed fields.
+            normalised.concat(inferred.map { {} }) if options[:allow_signers_without_id]
+          end
           result[:signers] = normalised unless normalised.empty?
           add_optional_fields!(result, p)
           result[:entries] = entries if entries
@@ -176,7 +178,7 @@ module Assinafy
             raise ValidationError.new('message must be a String', { message: payload[:message] })
           end
 
-          Utils.require_expiration(payload[:expires_at])
+          validate_deadline!(payload[:expires_at])
           Utils.require_credit_ceiling(payload[:max_total_credits])
           require_one_of(payload[:reminder], REMINDERS, 'reminder') unless payload[:reminder].nil?
 
@@ -191,36 +193,46 @@ module Assinafy
           end
         end
 
-        def validate_collect_entries!(entries, signers)
+        def validate_deadline!(value)
+          return if [nil, 0, ''].include?(value)
+
+          Utils.require_expiration(value.is_a?(Integer) ? Time.at(value).utc.iso8601 : value)
+        end
+
+        def validate_collect_entries!(entries, signers, exact)
           signer_ids = signers.map { |signer| signer[:id] }
           if signer_ids.uniq != signer_ids
             raise ValidationError.new('Collect signers must be distinct')
           end
 
-          assigned = entries.flat_map do |entry|
-            unless entry.is_a?(Hash)
-              raise ValidationError.new('Collect entry must be a Hash')
-            end
+          assigned = entries.flat_map { |entry| collect_signer_ids(entry) }
+          raise ValidationError.new('Collect requires at least one field') if assigned.empty?
 
-            page = Utils.body_params(entry)
-            require_string(page['page_id'], 'Collect page ID')
-            fields = page['fields']
-            raise ValidationError.new('Collect fields must be an Array') unless fields.is_a?(Array)
-
-            fields.map { |field| validate_collect_field!(field, signer_ids) }
+          inferred = assigned.uniq - signer_ids
+          if inferred.any? && (exact || signers.any? { |signer| signer[:step] })
+            raise ValidationError.new('Every field signer must be listed when using steps, scheduling or envelopes')
           end
           unless (signer_ids - assigned).empty?
             raise ValidationError.new('Every collect signer must own at least one field')
           end
+
+          inferred
         end
 
-        def validate_collect_field!(field, signer_ids)
+        def collect_signer_ids(entry)
+          page = Utils.body_params(require_payload(entry, 'Collect entry'))
+          require_string(page['page_id'], 'Collect page ID')
+          fields = page['fields']
+          raise ValidationError.new('Collect fields must be an Array') unless fields.is_a?(Array)
+
+          fields.map { |field| validate_collect_field!(field) }
+        end
+
+        def validate_collect_field!(field)
           raise ValidationError.new('Collect field must be a Hash') unless field.is_a?(Hash)
 
           require_string(field['field_id'], 'Collect field ID')
-          unless signer_ids.include?(field['signer_id'])
-            raise ValidationError.new('Collect field signer must appear in signers')
-          end
+          require_id(field['signer_id'], 'Collect signer ID')
 
           display = field['display_settings']
           raise ValidationError.new('display_settings must be a Hash') unless display.is_a?(Hash)
@@ -235,7 +247,7 @@ module Assinafy
         end
 
         def extract_signer_refs(payload)
-          return payload[:signers] if payload[:signers].is_a?(Array) && !payload[:signers].empty?
+          return require_array(payload[:signers], 'signers') if payload.key?(:signers)
 
           legacy = payload[:signer_ids] || payload[:signerIds]
           legacy.is_a?(Array) ? legacy : []
@@ -467,7 +479,7 @@ module Assinafy
         time = ScheduledSendResource.require_send_at(send_at)
         raw = require_payload(payload).transform_keys(&:to_s)
         raw['expires_at'] = ScheduledSendResource.scheduled_expiration(raw['expires_at'], time)
-        body = self.class.build_payload(raw).merge('send_at' => send_at)
+        body = self.class.build_payload(raw, require_signers: true).merge('send_at' => send_at)
         call('Failed to schedule assignment') { http_post("documents/#{id}/scheduled-sends", body) }
       end
 
@@ -499,8 +511,9 @@ module Assinafy
       #   # }
       def estimate_cost(document_id, payload)
         doc_id = require_id(document_id, 'Document ID')
-        estimate_options = { allow_signers_without_id: true, require_signers: false }
+        estimate_options = { allow_signers_without_id: true }
         body = self.class.build_payload(payload, estimate_options).slice('method', 'signers', 'entries')
+        body['signers']&.map! { |signer| signer.slice('verification_method', 'notification_methods', 'sign_as') }
 
         call('Failed to estimate assignment cost') do
           http_post("documents/#{doc_id}/assignments/estimate-cost", body)

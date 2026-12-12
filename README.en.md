@@ -136,12 +136,12 @@ request = {
   method:            'virtual',
   signers:           [{ id: signer.fetch('id'), verification_method: 'Email', notification_methods: ['Email'] }],
   message:           'Please review and sign.',
-  expires_at:        (Time.now + 7 * 86_400).utc.iso8601,
-  reminder:          'weekly',
-  max_total_credits: 2
+  expires_at:        (Time.now + 7 * 86_400).utc.iso8601
 }
 
-client.assignments.estimate_cost(document.fetch('id'), request) # => { 'total_credits' => 0.0, ... }
+cost = client.assignments.estimate_cost(document.fetch('id'), request)
+raise 'Insufficient resources' unless cost.fetch('has_sufficient_resources')
+request[:max_total_credits] = cost.fetch('total_credits')
 assignment = client.assignments.create(document.fetch('id'), request)
 assignment['signing_urls'] # => [{ 'signer_id' => '...', 'url' => 'https://app.assinafy.com.br/sign/...' }]
 ```
@@ -149,6 +149,11 @@ assignment['signing_urls'] # => [{ 'signer_id' => '...', 'url' => 'https://app.a
 `client.upload_and_request_signatures(source:, signers:, ...)` runs upload, signer creation and the assignment
 in one call; it validates the whole request, including each signer's methods, before uploading anything, and
 leaves `document` and `signer_ids` in `error.context` if a later step fails.
+
+To restrict visibility from upload, use `client.documents.upload('contract.pdf', team_id: team_id)`.
+Template creation and the workflow helper also accept `team_id:`. Without a team the whole workspace
+can see the document. See [teams and visibility](docs/GUIDE.md#teams-and-visibility) for the
+`teams:read` and `teams:write` scopes, account identity and per-integration access.
 
 ### Verification and notification methods
 
@@ -161,8 +166,11 @@ leaves `document` and `signer_ids` in `error.context` if a later step fails.
 
 Prices depend on the plan; `estimate_cost` returns the exact charge with its breakdown. Send exactly one
 notification method per signer. Steps are all-or-none, positive and contiguous from 1; equal
-steps sign in parallel. Deadlines are zoned ISO 8601 and at least an hour ahead. `sign_as` records a signing
-capacity (`AssignmentResource::SIGNER_CAPACITIES`). The SDK checks all of this locally before any request.
+steps sign in parallel. Collect assignments infer signers from fields. List signers to customize their methods
+or steps. Deadlines must be at least one hour ahead. Missing offsets mean UTC and dates alone mean 23:59 UTC.
+Assignment creation also accepts Unix seconds. `sign_as` records a signing
+capacity (`AssignmentResource::SIGNER_CAPACITIES`). The SDK validates the method, notification channel,
+steps and capacity locally.
 
 - **Biometric:** the signer consents with `signers.start_identity_verification(consent: true,
   signer_access_code:)` and opens the returned capture URL unchanged (it is a bearer link). An account reviewer
@@ -170,6 +178,8 @@ capacity (`AssignmentResource::SIGNER_CAPACITIES`). The SDK checks all of this l
   the document.
 - **A1/A3 certificate:** the signer completes the hosted Web PKI flow from `signing_urls`; the `pades` artifact
   carries the qualified signature.
+- **Language** — `client.signers.set_language('en', signer_access_code: code)` sets the signing page and
+  messages for this and later requests in the workspace. The signer may choose `en` or `pt-BR` before verification.
 - **Signer side:** calls take `signer_access_code:` and never send workspace credentials. Virtual assignments
   sign with `assignments.sign(document_id, assignment_id, [], signer_access_code:)`; collect assignments first
   store signature and initial images (PNG or JPEG) and send the field values. The same code authenticates
@@ -182,23 +192,24 @@ client.documents.create_from_template('template-id', [{ role_id: 'role-id', id: 
                                       { name: 'Contract', idempotency_key: 'request-id' })
 
 envelope = client.envelopes.create(
-  { name: 'Agreement and annex', reminder: 'weekly', signers: [{ id: signer.fetch('id') }],
+  { name: 'Agreement and annex', signers: [{ id: signer.fetch('id') }],
     documents: [{ id: 'document-1', signer_ids: [signer.fetch('id')] },
                 { id: 'document-2', signer_ids: [signer.fetch('id')] }] },
   idempotency_key: 'request-id'
 )
 
-scheduled = client.assignments.schedule(document.fetch('id'), request, send_at: (Time.now + 7200).utc.iso8601)
+scheduled = client.assignments.schedule(unassigned_document_id, request, send_at: (Time.now + 7200).utc.iso8601)
 client.scheduled_sends.list                    # also cancel(id) and send_now(id)
 ```
 
 A template document starts `uploaded` with `assignment: nil`; follow it until `pending_signature`. Envelopes group
 up to 20 documents and 20 signers, and `envelopes.schedule` schedules one. A scheduled send creates and charges
-nothing until delivery, one hour to 90 days ahead. Keep the same idempotency key after a lost response;
+nothing until delivery, one hour to 90 days ahead. Reuse the same idempotency key after a lost template or
+envelope creation response. Scheduled sends take no idempotency key.
 `max_total_credits` refuses a creation above the approved cost with `409 CreditCeilingExceeded`.
 
-`reminder: 'daily'` or `'weekly'` schedules at most five automatic reminders per Email signer. A signer stops them
-with `client.signers.stop_reminders(signer_access_code:)`; manual reminders and the deadline notice continue.
+On paid plans, `reminder: 'daily'` or `'weekly'` schedules at most five automatic reminders per Email signer.
+A signer stops them with `client.signers.stop_reminders(signer_access_code:)`; manual reminders and the deadline notice continue.
 
 `documents.set_watchers` adds up to ten contacts who receive the final status, `documents.signer_capacities` reads
 `sign_as`, and `documents.notification_history` reports delivery and opens.
@@ -243,8 +254,9 @@ client.documents.verify('signature-hash')['is_valid']
 terms = client.contracts.get(document.fetch('id'))      # nil when the document has no contract terms
 client.contracts.update(document.fetch('id'), { end_date: '2027-12-31', updated_at: terms&.fetch('updated_at') })
 
-client.documents.cancel(document.fetch('id'))           # stop signing, keep the document
-client.documents.delete(document.fetch('id'))
+# Separate cleanup cases for documents owned by the application
+client.documents.cancel(pending_id) # ends signing and keeps the document
+client.documents.delete(upload_id, unassigned_only: true) # 409 if an assignment exists
 ```
 
 Contract writes need a plan with contract tracking; pass the `updated_at` you read so a concurrent change answers
@@ -270,7 +282,7 @@ seconds.
 
 ## Resources
 
-`client.oauth`, `accounts`, `users`, `documents`, `envelopes`, `contracts`, `signers`,
+`client.oauth`, `accounts`, `teams`, `users`, `documents`, `envelopes`, `contracts`, `signers`,
 `signer_documents`, `assignments`, `scheduled_sends`, `templates`, `tags`, `fields`, `webhooks` and the local
 `webhook_verifier`. The [guide](docs/GUIDE.md#resource-reference) lists the calls for each one.
 

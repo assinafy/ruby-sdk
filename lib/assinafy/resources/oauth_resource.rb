@@ -365,7 +365,8 @@ module Assinafy
       #   #   'authorization_servers' => ['https://auth.assinafy.com.br'],
       #   #   'scopes_supported' => [
       #   #     'documents:read', 'documents:write', 'templates:read',
-      #   #     'templates:write', 'account:read', 'webhooks:write', 'openid', 'profile', 'email'
+      #   #     'templates:write', 'account:read', 'webhooks:write', 'teams:read', 'teams:write',
+      #   #     'openid', 'profile', 'email'
       #   #   ],
       #   #   'bearer_methods_supported' => ['header']
       #   # }
@@ -413,7 +414,8 @@ module Assinafy
       #   #   'introspection_endpoint' => 'https://api.assinafy.com.br/v1/oauth/introspect',
       #   #   'jwks_uri' => 'https://auth.assinafy.com.br/.well-known/jwks.json',
       #   #   'scopes_supported' => %w[documents:read documents:write templates:read templates:write
-      #   #                            account:read webhooks:write openid profile email offline_access],
+      #   #                            account:read webhooks:write teams:read teams:write
+      #   #                            openid profile email offline_access],
       #   #   'response_types_supported' => ['code'],
       #   #   'grant_types_supported' => ['authorization_code', 'refresh_token',
       #   #                               'urn:ietf:params:oauth:grant-type:token-exchange'],

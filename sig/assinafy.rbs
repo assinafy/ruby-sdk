@@ -200,6 +200,10 @@ module Assinafy
       def download_logo: (?String? account_id_override) -> String
       def upload_logo: (upload_source source, ?String? account_id_override) -> api_object?
       def delete_logo: (?String? account_id_override) -> nil
+      def identity: (?String? account_id_override) -> api_object
+      def update_identity: (params payload, ?String? account_id_override) -> api_object
+      def member_credentials: (String user_id, ?String? account_id_override) -> api_object
+      def update_member_credentials: (String user_id, params payload, ?String? account_id_override) -> api_object
       def usage: (?String? account_id_override) -> api_object
       def notification_policy: (?String? account_id_override) -> api_object
       def update_notification_policy: (params payload, ?String? account_id_override) -> api_object
@@ -207,6 +211,16 @@ module Assinafy
       def create_embed_origin: (String origin, ?String? account_id_override) -> api_object
       def update_embed_origin: (String origin_id, String origin, ?String? account_id_override) -> api_object
       def delete_embed_origin: (String origin_id, ?String? account_id_override) -> nil
+    end
+
+    class TeamResource < BaseResource
+      def list: (?String? account_id_override) -> Array[api_object]
+      def create: (params payload, ?String? account_id_override) -> api_object
+      def update: (String team_id, params payload, ?String? account_id_override) -> api_object
+      def delete: (String team_id, ?String? account_id_override, ?move_to: String?) -> api_object
+      def move: (String team_id, String? destination, ?String? account_id_override) -> api_object
+      def add_members: (String team_id, Array[String] user_ids, ?String? account_id_override) -> api_object
+      def remove_member: (String team_id, String user_id, ?String? account_id_override) -> api_object
     end
 
     class UserResource < BaseResource
@@ -222,6 +236,7 @@ module Assinafy
     end
 
     class DocumentResource < BaseResource
+      def set_team: (String document_id, String? team_id) -> api_object
       READY_STATUSES: Array[String]
       FAILED_STATUSES: Array[String]
       ARTIFACT_TYPES: Array[String]
@@ -256,7 +271,7 @@ module Assinafy
       ) -> String
       def activities: (String document_id, ?params params) -> Array[api_object]
       def activities_page: (String document_id, ?params params) -> list_result
-      def delete: (String document_id) -> nil
+      def delete: (String document_id, ?unassigned_only: bool) -> nil
       def cancel: (String document_id) -> api_object
       def create_from_template: (
         String template_id,
@@ -290,6 +305,7 @@ module Assinafy
     end
 
     class EnvelopeResource < BaseResource
+      def set_team: (String envelope_id, String? team_id, ?String? account_id_override) -> api_object
       def schedule: (params payload, ?String? account_id_override, send_at: String | Integer) -> api_object
       def estimate_resend_cost: (String envelope_id, String signer_id, ?String? account_id_override) -> api_object
       def list: (?params params, ?String? account_id_override) -> list_result
@@ -332,6 +348,7 @@ module Assinafy
     end
 
     class SignerResource < BaseResource
+      def set_language: (String language, signer_access_code: String) -> api_object
       EMAIL_REGEX: Regexp
       SIGNATURE_TYPES: Array[String]
 
@@ -391,6 +408,7 @@ module Assinafy
       OPTIONAL_FIELDS: Array[Symbol]
       METHODS: Array[String]
       REMINDERS: Array[String]
+      HOSTED_VERIFICATION_METHODS: Array[String]
       VERIFICATION_METHODS: Array[String]
       NOTIFICATION_METHODS: Array[String]
       DIGITAL_CERTIFICATE_REQUIRES_VIRTUAL: String
@@ -507,6 +525,7 @@ module Assinafy
   class Client
     attr_reader oauth: Resources::OAuthResource
     attr_reader accounts: Resources::AccountResource
+    attr_reader teams: Resources::TeamResource
     attr_reader users: Resources::UserResource
     attr_reader documents: Resources::DocumentResource
     attr_reader scheduled_sends: Resources::ScheduledSendResource
@@ -539,7 +558,8 @@ module Assinafy
       signers: Array[params],
       ?message: String?,
       ?wait_for_ready: bool,
-      ?expires_at: String?,
+      ?expires_at: String | Integer | nil,
+      ?team_id: String?,
       ?copy_receivers: Array[String]?,
       ?reminder: String?,
       ?account_id: String?,

@@ -36,7 +36,7 @@ module Assinafy
 
           return time.utc.iso8601 if value.is_a?(Integer)
 
-          value.match?(/(?:Z|[+-]\d{2}:\d{2})\z/) ? value : "#{value}Z"
+          Validation.zoned_timestamp(value)
         end
 
         private
@@ -44,9 +44,10 @@ module Assinafy
         def schedule_time(value, name)
           return Time.at(value).utc if value.is_a?(Integer)
 
-          # An absent offset means UTC here, so the shared pattern is applied with one assumed.
-          zoned = value.to_s.match?(/(?:Z|[+-]\d{2}:\d{2})\z/) ? value : "#{value}Z"
-          return DateTime.iso8601(value).to_time if value.is_a?(String) && zoned.match?(Validation::ZONED_ISO8601)
+          raise ArgumentError unless value.is_a?(String)
+
+          zoned = Validation.zoned_timestamp(value, allow_date: name == 'expires_at')
+          return DateTime.iso8601(zoned).to_time if zoned.match?(Validation::ZONED_ISO8601)
 
           raise ArgumentError
         rescue ArgumentError, RangeError

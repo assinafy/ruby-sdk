@@ -310,7 +310,7 @@ module Assinafy
         end
       end
 
-      # Read the plan name, renewal date, document allowance and credit balance.
+      # Read the plan, features, renewal date, document allowance and credit balance.
       # Billing data is unavailable to third-party OAuth applications.
       #
       # @param account_id_override [String, nil]
@@ -322,7 +322,8 @@ module Assinafy
       # @example Read the workspace allowance
       #   client.accounts.usage
       #   # Request: GET /accounts/{accountId}/usage (no body)
-      #   # => { 'plan' => 'Pro', 'documents_renewal_date' => '2026-12-01',
+      #   # => { 'plan' => 'Pro', 'type' => 'plan', 'features' => [],
+      #   #      'documents_renewal_date' => '2026-12-01',
       #   #      'balances' => { 'documents' => { 'balance' => 90, 'limit' => 100, 'spent' => 10 },
       #   #                      'credits' => { 'balance' => 40, 'limit' => nil, 'spent' => 5 } } }
       def usage(account_id_override = nil)
@@ -467,7 +468,100 @@ module Assinafy
         call_void('Failed to delete embed origin') { http_delete("accounts/#{acc_id}/embed-origins/#{oid}") }
       end
 
+      # Workspace owner only. Before the first save, all fields (including nested address fields) are null.
+      # @param account_id_override [String, nil] workspace ID
+      # @return [Hash] account identity
+      # @raise [ValidationError] for an invalid account ID
+      # @raise [ApiError, NetworkError] on request failure, including 403 for OAuth applications
+      # @see GET /accounts/{accountId}/customer
+      # @example No body
+      #   client.accounts.identity
+      #   # => { 'name' => nil, 'taxpayer_id' => nil, 'address' => { 'line1' => nil, 'city' => nil } }
+      def identity(account_id_override = nil)
+        path = "accounts/#{account_id(account_id_override)}/customer"
+        call('Failed to fetch account identity') { http_get(path) }
+      end
+
+      # The first save requires name, taxpayer_id, phone_number, email and an address with line1,
+      # house_number, neighborhood and postal_code. Later writes accept partial changes.
+      # @param payload [Hash] identity fields to set
+      # @param account_id_override [String, nil] workspace ID
+      # @return [Hash] saved identity
+      # @raise [ValidationError] for invalid fields or account ID
+      # @raise [ApiError, NetworkError] on request failure, including 403 for OAuth applications
+      # @see PUT /accounts/{accountId}/customer
+      # @example Body {"email":"owner@example.com"}
+      #   client.accounts.update_identity(email: 'owner@example.com')
+      #   # => { 'id' => 'identity', 'name' => 'Example', 'email' => 'owner@example.com' }
+      def update_identity(payload, account_id_override = nil)
+        body = require_payload(payload).transform_keys(&:to_s)
+        fields = %w[name taxpayer_id phone_number email municipal_inscription state_inscription company address]
+        reject_unknown_keys!(body, fields, 'identity fields')
+        raise ValidationError.new('Provide at least one identity field') if body.empty?
+
+        body.except('address').each { |key, value| require_string(value, key) }
+        Utils.require_email(body['email']) if body.key?('email')
+        validate_address!(body['address']) if body.key?('address')
+        path = "accounts/#{account_id(account_id_override)}/customer"
+        call('Failed to update account identity') { http_put(path, body) }
+      end
+
+      # @param user_id [String] workspace member ID
+      # @param account_id_override [String, nil] workspace ID
+      # @return [Hash] team visibility of the member's API key and OAuth grants
+      # @raise [ValidationError] for invalid IDs
+      # @raise [ApiError, NetworkError] on request failure, including 403 for OAuth applications
+      # @see GET /accounts/{accountId}/members/{userId}/credentials
+      # @example No body
+      #   client.accounts.member_credentials('member')
+      #   # => { 'api_key' => false,
+      #   #      'oauth_grants' => [{ 'id' => 'grant', 'client' => 'App', 'workspace_wide' => true }] }
+      def member_credentials(user_id, account_id_override = nil)
+        path = credentials_path(user_id, account_id_override)
+        call('Failed to fetch credential reach') { http_get(path) }
+      end
+
+      # Owners can set whether an existing credential sees every team. False restores member visibility.
+      # @param user_id [String] workspace member ID
+      # @param payload [Hash] api_key boolean and/or oauth_grants map of grant IDs to booleans
+      # @param account_id_override [String, nil] workspace ID
+      # @return [Hash] updated visibility flags
+      # @raise [ValidationError] for invalid IDs or flags
+      # @raise [ApiError, NetworkError] on request failure, including 403 for OAuth applications
+      # @see PUT /accounts/{accountId}/members/{userId}/credentials
+      # @example Body {"api_key":false,"oauth_grants":{"grant":false}}
+      #   client.accounts.update_member_credentials('member', api_key: false, oauth_grants: { 'grant' => false })
+      #   # => { 'api_key' => false,
+      #   #      'oauth_grants' => [{ 'id' => 'grant', 'client' => 'App', 'workspace_wide' => false }] }
+      def update_member_credentials(user_id, payload, account_id_override = nil)
+        path = credentials_path(user_id, account_id_override)
+        body = require_payload(payload).transform_keys(&:to_s)
+        reject_unknown_keys!(body, %w[api_key oauth_grants], 'credential fields')
+        require_boolean(body['api_key'], 'api_key') if body.key?('api_key')
+        grants = require_payload(body.fetch('oauth_grants', {}), 'oauth_grants')
+        raise ValidationError.new('Provide a credential to update') if !body.key?('api_key') && grants.empty?
+
+        grants.each do |id, enabled|
+          require_id(id, 'Grant ID')
+          require_boolean(enabled, 'Grant reach')
+        end
+        call('Failed to update credential reach') { http_put(path, body) }
+      end
+
       private
+
+      def credentials_path(user_id, override)
+        "accounts/#{account_id(override)}/members/#{require_id(user_id, 'User ID')}/credentials"
+      end
+
+      def validate_address!(address)
+        fields = %w[line1 line2 house_number neighborhood city state postal_code]
+        values = require_payload(address, 'address').transform_keys(&:to_s)
+        reject_unknown_keys!(values, fields, 'address fields')
+        raise ValidationError.new('Provide at least one address field') if values.empty?
+
+        values.each { |key, value| require_string(value, key) }
+      end
 
       def validate_notification_policy!(body)
         events = body['events']

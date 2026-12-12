@@ -273,7 +273,7 @@ RSpec.describe Assinafy::OAuth do
     it 'lists the scopes the authorization server advertises' do
       expect(described_class::SCOPES).to eq(
         %w[documents:read documents:write templates:read templates:write
-           account:read webhooks:write openid profile email offline_access]
+           account:read webhooks:write teams:read teams:write openid profile email offline_access]
       )
     end
   end

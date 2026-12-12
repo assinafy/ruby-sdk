@@ -21,6 +21,7 @@ module Assinafy
       #   Hash with `:file_path` (path) **or** `:buffer` + `:file_name` (raw bytes).
       # @param options [Hash]
       # @option options [String] :account_id override the client default
+      # @option options [String] :team_id restrict the upload to this team
       # @return [Hash] document object
       # @raise [Assinafy::ValidationError] on invalid input, an empty file or an unsupported format
       # @raise [Assinafy::ApiError]        on a non-2xx response
@@ -53,8 +54,10 @@ module Assinafy
       #     'updated_at' => '2026-06-05T21:21:13Z',
       #     'pages' => []
       #   }
-      # @example Upload raw bytes from memory
-      #   client.documents.upload(buffer: pdf_bytes, file_name: 'in_memory.pdf')
+      # @example Restrict an in-memory upload from creation
+      #   # Multipart parts: file=<binary application/pdf>, team_id=legal
+      #   client.documents.upload(buffer: pdf_bytes, file_name: 'in_memory.pdf', team_id: 'legal')
+      #   # => { 'id' => 'document-id', 'team_id' => 'legal', 'status' => 'uploaded', ... }
       # @example Upload a Word file; the document is stored as a PDF
       #   # Body: file=<binary application/vnd.openxmlformats-officedocument.wordprocessingml.document>
       #   client.documents.upload('/tmp/customer_agreement.docx')
@@ -63,15 +66,18 @@ module Assinafy
       #   performs authoritative file-structure validation.
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       def upload(source, options = {})
-        options = require_payload(options, 'Upload options')
+        options = require_payload(options, 'Upload options').transform_keys(&:to_s)
+        inline_team = source.fetch(:team_id, source['team_id']) if source.is_a?(Hash)
+        team_id = options.fetch('team_id', inline_team)
+        require_id(team_id, 'Team ID') unless team_id.nil?
         buffer, file_name = read_source(source, max_bytes: MAX_UPLOAD_BYTES)
         validate_document_source!(buffer, file_name, UPLOAD_EXTENSIONS)
 
-        acc_id = account_id(options[:account_id])
+        acc_id = account_id(options['account_id'])
 
         @logger.info("Uploading document (#{buffer.bytesize} bytes)")
 
-        payload = { file: file_part(buffer, file_name) }
+        payload = { file: file_part(buffer, file_name), team_id: team_id }.compact
 
         document = call('Document upload failed') do
           http_post("accounts/#{acc_id}/documents", payload)
@@ -540,6 +546,9 @@ module Assinafy
       # Permanently delete a document. Only allowed for "deletable" statuses. A document in
       # `pending_signature` or `pending_identity_review` is cancelled first, exactly as {#cancel} does;
       # use {#cancel} to stop signing and keep the document.
+      # @param unassigned_only [Boolean] true prevents cancelling an assignment, even during concurrent creation
+      # @example DELETE /documents/doc?unassigned_only=true with no body
+      #   client.documents.delete('doc', unassigned_only: true) # => nil, or 409 DocumentAssigned
       #
       # @param document_id [String]
       # @return [nil]
@@ -554,11 +563,12 @@ module Assinafy
       #
       #   # Response: the API returns { "status": 200, "data": [] }; the SDK returns nil.
       #   # => nil
-      def delete(document_id)
+      def delete(document_id, unassigned_only: false)
         doc_id = require_id(document_id, 'Document ID')
 
+        require_boolean(unassigned_only, 'unassigned_only')
         call_void('Failed to delete document') do
-          http_delete("documents/#{doc_id}")
+          http_delete("documents/#{doc_id}", unassigned_only ? { unassigned_only: true } : {})
         end
       end
 
@@ -583,6 +593,20 @@ module Assinafy
         call('Failed to cancel document') { http_put("documents/#{doc_id}/cancel") }
       end
 
+      # Move a document and, if applicable, its entire envelope.
+      # @param document_id [String] document ID
+      # @param team_id [String, nil] destination team, or nil for the whole workspace (owner only)
+      # @return [Hash] updated document
+      # @raise [ValidationError] for invalid IDs
+      # @raise [ApiError, NetworkError] on request failure
+      # @see PUT /documents/{documentId}/team
+      # @example Body {"team_id":"legal"}
+      #   client.documents.set_team('doc', 'legal')
+      #   # => { 'id' => 'doc', 'team_id' => 'legal', 'name' => 'agreement.pdf' }
+      def set_team(document_id, team_id)
+        move_to_team("documents/#{require_id(document_id, 'Document ID')}/team", team_id)
+      end
+
       # Create a document from a template; its assignment is created asynchronously.
       # Poll until pending_signature or failed. Placed signer fields use collect; DigitalCertificate
       # requires a template without those fields. Editor roles are filled through editor_fields.
@@ -594,6 +618,7 @@ module Assinafy
       #   or a full payload Hash. When a Hash is passed, `options` is merged into it.
       # @param options              [Hash] additional body fields (`name`, `message`,
       #   `editor_fields`, `expires_at`, `max_total_credits`, ...)
+      # @option options [String] :team_id file the generated document under this team
       # @option options [String] :idempotency_key sent as Idempotency-Key, never in the JSON body;
       #   also accepted in a full payload Hash, with options taking precedence
       # @param account_id_override  [String, nil]
@@ -640,6 +665,7 @@ module Assinafy
         acc_id  = account_id(account_id_override)
         options = require_payload(options, 'Template document options').transform_keys(&:to_s)
         body    = template_body(signers_or_payload, options, require_signer_id: true)
+        require_id(body['team_id'], 'Team ID') if body.key?('team_id')
         headers = idempotency_headers(body.delete('idempotency_key'))
 
         @logger.info("Creating document from template #{tmpl_id} for account #{acc_id}")
@@ -686,10 +712,12 @@ module Assinafy
       def estimate_cost_from_template(template_id, signers_or_payload, account_id_override = nil)
         tmpl_id = require_id(template_id, 'Template ID')
         acc_id  = account_id(account_id_override)
-        body    = template_body(signers_or_payload)
+        signers = template_body(signers_or_payload).fetch('signers').map do |signer|
+          signer.slice('role_id', 'verification_method', 'notification_methods')
+        end
 
         call('Failed to estimate cost from template') do
-          http_post("accounts/#{acc_id}/templates/#{tmpl_id}/documents/estimate-cost", body)
+          http_post("accounts/#{acc_id}/templates/#{tmpl_id}/documents/estimate-cost", { signers: signers })
         end
       end
 
@@ -1101,8 +1129,9 @@ module Assinafy
 
         body = body_params(body)
         validate_template_signers!(body['signers'], require_signer_id)
+        Utils.require_expiration(body['expires_at'])
         normalised = AssignmentResource.build_payload(
-          { signers: body['signers'], expires_at: body['expires_at'], message: body['message'],
+          { signers: body['signers'], message: body['message'],
             max_total_credits: body['max_total_credits'] },
           allow_signers_without_id: true, validate_steps: false
         )

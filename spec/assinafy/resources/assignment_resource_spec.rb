@@ -43,14 +43,14 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
       end.to raise_error(Assinafy::ValidationError)
     end
 
-    it 'rejects a non-String message or expires_at' do
+    it 'rejects a non-String message or a Unix deadline in the past' do
       expect do
         described_class.build_payload(signers: %w[s1], message: 123)
       end.to raise_error(Assinafy::ValidationError, /message must be a String/)
 
       expect do
         described_class.build_payload(signers: %w[s1], expires_at: 20_261_231)
-      end.to raise_error(Assinafy::ValidationError, /expires_at must be a String/)
+      end.to raise_error(Assinafy::ValidationError, /expires_at/)
     end
 
     it 'rejects copy receivers that are not an Array of non-empty signer IDs' do
@@ -242,12 +242,33 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
       expect { described_class.build_payload(signers: []) }.to raise_error(Assinafy::ValidationError)
     end
 
-    # The API refuses a signer-less body in either mode:
-    # 400 "Pelo menos um signatários precisa ser informado."
-    it 'raises ValidationError on collect payloads without signers' do
+    it 'preserves Unix deadlines and explicit no-expiration values' do
+      [0, '', 4_294_967_295].each do |value|
+        expect(described_class.build_payload(signers: ['s'], expires_at: value)['expires_at']).to eq(value)
+      end
+      expect { described_class.build_payload(signers: ['s'], expires_at: 4_294_967_296) }
+        .to raise_error(Assinafy::ValidationError)
+    end
+
+    it 'infers collect signers from valid fields and allows a subset to override the defaults' do
+      fields = %w[a b].map do |id|
+        { signer_id: id, field_id: 'signature',
+          display_settings: { left: 0, top: 0, width: 20, height: 10, fontSize: 8 } }
+      end
+      payload = { method: 'collect', entries: [{ page_id: 'page', fields: fields }] }
+      expect(described_class.build_payload(payload)).not_to have_key('signers')
+      payload[:signers] = [{ id: 'a', verification_method: 'Email' }]
+      expect(described_class.build_payload(payload)['signers'].size).to eq(1)
+      payload[:signers].first[:step] = 1
+      expect { described_class.build_payload(payload) }.to raise_error(Assinafy::ValidationError)
+      fields.first[:signer_id] = ''
+      expect { described_class.build_payload(payload.except(:signers)) }.to raise_error(Assinafy::ValidationError)
+    end
+
+    it 'rejects collect without any placed fields' do
       expect do
         described_class.build_payload(method: 'collect', entries: [{ page_id: 'page', fields: [] }])
-      end.to raise_error(Assinafy::ValidationError, /At least one signer/)
+      end.to raise_error(Assinafy::ValidationError, /at least one field/)
     end
 
     it 'raises ValidationError on invalid signer reference (empty hash without allow flag)' do
@@ -410,6 +431,18 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
       ).to have_been_made
     end
 
+    it 'prices each inferred collect signer once, even with multiple fields' do
+      field = { signer_id: 'a', field_id: 'signature',
+                display_settings: { left: 0, top: 0, width: 20, height: 10, fontSize: 8 } }
+      entries = [{ page_id: 'page', fields: [field, field.merge(field_id: 'initial'), field.merge(signer_id: 'b')] }]
+      body = { method: 'collect', signers: [{}, {}], entries: entries }
+      stub_request(:post, "#{base_url}/documents/doc/assignments/estimate-cost")
+        .with(body: body.to_json).to_return(api_envelope({ 'total_credits' => 0 }))
+
+      result = described_class.new(connection, 'acc').estimate_cost('doc', method: 'collect', entries: entries)
+      expect(result['total_credits']).to eq(0)
+    end
+
     it 'omits creation-only fields from the estimate body' do
       path = "#{base_url}/documents/doc-1/assignments/estimate-cost"
       request = stub_request(:post, path)
@@ -417,7 +450,8 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
                 .to_return(api_envelope({ 'total_credits' => 0 }))
 
       resource = described_class.new(connection, 'acc')
-      resource.estimate_cost('doc-1', signers: [{ verification_method: 'Email' }], reminder: 'daily',
+      resource.estimate_cost('doc-1', signers: [{ id: 's', verification_method: 'Email', step: 1, embedded: true }],
+                                      reminder: 'daily',
                                       message: 'Ignored', max_total_credits: 1)
       expect(request).to have_been_requested.once
     end

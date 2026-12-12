@@ -64,7 +64,7 @@ module Assinafy
     # permission, so it never comes back in the granted `scope`.
     SCOPES = %w[
       documents:read documents:write templates:read templates:write
-      account:read webhooks:write openid profile email offline_access
+      account:read webhooks:write teams:read teams:write openid profile email offline_access
     ].freeze
 
     # RFC 7636 bounds on a `code_verifier`, enforced by the token endpoint:

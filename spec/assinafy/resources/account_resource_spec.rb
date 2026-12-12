@@ -257,4 +257,45 @@ RSpec.describe Assinafy::Resources::AccountResource do
       expect { resource.update_embed_origin('../id', origin['origin']) }.to raise_error(Assinafy::ValidationError)
     end
   end
+
+  describe 'workspace identity' do
+    it 'reads a blank identity and saves a partial address' do
+      url = "#{base_url}/accounts/acc/customer"
+      stub_request(:get, url).to_return(api_envelope({ 'address' => { 'city' => nil } }))
+      changes = { 'address' => { 'city' => 'Recife' } }
+      stub_request(:put, url).with(body: changes, headers: { 'X-Api-Key' => 'test-key' })
+                             .to_return(api_envelope(changes))
+
+      expect(resource.identity['address']).to eq('city' => nil)
+      expect(resource.update_identity(address: { city: 'Recife' })).to eq(changes)
+    end
+
+    it 'rejects malformed or unknown fields' do
+      [{}, { email: 'invalid' }, { name: 1 }, { address: [] }, { address: { extra: 'x' } },
+       { address: { line1: false } }, { extra: 'x' }].each do |body|
+        expect { resource.update_identity(body) }.to raise_error(Assinafy::ValidationError)
+      end
+    end
+  end
+
+  describe 'credential visibility' do
+    it 'preserves false flags and sends grant IDs unchanged' do
+      url = "#{base_url}/accounts/acc/members/member/credentials"
+      data = { 'api_key' => false, 'oauth_grants' => [] }
+      stub_request(:get, url).to_return(api_envelope(data))
+      flags = { api_key: false, oauth_grants: { 'grant' => false } }
+      stub_request(:put, url).with(body: flags).to_return(api_envelope(data))
+
+      expect(resource.member_credentials('member')).to eq(data)
+      expect(resource.update_member_credentials('member', flags)).to eq(data)
+    end
+
+    it 'requires a user ID and boolean flags for existing credentials' do
+      expect { resource.member_credentials('../') }.to raise_error(Assinafy::ValidationError)
+      [{}, { api_key: 'key' }, { oauth_grants: {} }, { oauth_grants: { 'id' => 1 } },
+       { oauth_grants: { '' => false } }, { other: true }].each do |body|
+        expect { resource.update_member_credentials('user', body) }.to raise_error(Assinafy::ValidationError)
+      end
+    end
+  end
 end

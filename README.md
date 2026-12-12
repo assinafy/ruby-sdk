@@ -99,17 +99,24 @@ request = {
     verification_method: 'Email',
     notification_methods: ['Email']
   }],
-  expires_at: (Time.now + 86_400).iso8601,
-  reminder: 'weekly'
+  expires_at: (Time.now + 86_400).iso8601
 }
 
 cost       = client.assignments.estimate_cost(document.fetch('id'), request)
+raise 'Saldo insuficiente' unless cost.fetch('has_sufficient_resources')
+request[:max_total_credits] = cost.fetch('total_credits')
 assignment = client.assignments.create(document.fetch('id'), request)
 ```
 
 `Client#upload_and_request_signatures` executa upload, signatários e assignment numa chamada e valida todo o
 pedido, incluindo os métodos de cada signatário, antes da rede. Templates configurados usam `client.documents.create_from_template`; aguarde o estado
 `pending_signature` para ler o assignment gerado. `idempotency_key:` evita duplicar a criação após perda de resposta.
+
+Para restringir o acesso desde o envio, use `client.documents.upload('contrato.pdf', team_id: equipe_id)`.
+A mesma opção vale para a criação por template e para `upload_and_request_signatures`. Sem equipe, todos no
+espaço de trabalho veem o documento. Consulte [equipes e permissões](docs/GUIDE.md#teams-and-visibility)
+para os escopos OAuth `teams:read` e `teams:write`, a identidade da conta e o acesso de cada integração.
+Na limpeza de um upload, `documents.delete(id, unassigned_only: true)` preserva documentos com assignment.
 
 Para vários documentos na mesma solicitação, use `client.envelopes.estimate_cost` e `create` com `name`,
 `signers` e `documents: [{ id: 'document-id', signer_ids: ['signer-id'] }]`. Cada documento mantém sua assinatura
@@ -121,7 +128,7 @@ antecipe com `scheduled_sends`. Também há `documents.signer_capacities`, `watc
 `notification_history` e `documents.cancel`, que interrompe a assinatura e mantém o documento. Veja o
 [guia de integração](docs/GUIDE.md#scheduled-sends-and-document-recipients).
 
-`reminder: 'daily'` ou `'weekly'` agenda até cinco lembretes automáticos por signatário Email. O signatário pode
+`reminder: 'daily'` ou `'weekly'` está disponível em planos pagos e agenda até cinco lembretes automáticos por signatário Email. O signatário pode
 interrompê-los com `signers.stop_reminders(signer_access_code:)`; lembretes manuais e o aviso de prazo continuam.
 
 ### Verificação e notificação
@@ -136,7 +143,9 @@ interrompê-los com `signers.stop_reminders(signer_access_code:)`; lembretes man
 Os preços dependem do plano; `estimate_cost` devolve o valor exato com o detalhamento. Use exatamente uma
 notificação por signatário. Etapas são opcionais, mas, quando usadas, devem ser positivas,
 contíguas a partir de 1 e atribuídas a todos; valores iguais são paralelos. Um signatário de certificado fica
-sozinho na etapa. `expires_at` deve ter fuso e ficar pelo menos uma hora no futuro.
+sozinho na etapa. Em `collect`, os campos identificam os signatários. Liste-os para configurar métodos ou etapas.
+O prazo deve ficar pelo menos uma hora no futuro. Sem fuso, vale UTC. Uma data sem hora vence às 23h59 UTC.
+Na criação do assignment, `expires_at` também aceita segundos Unix.
 
 Na biometria, `signers.start_identity_verification(consent: true, signer_access_code:)` devolve uma URL bearer:
 preserve o fragmento e não a armazene em logs ou browser storage. O revisor usa `assignments.identity_review`,
@@ -144,6 +153,9 @@ preserve o fragmento e não a armazene em logs ou browser storage. O revisor usa
 cacheadas; imagens e decisões exigem chave de API. OAuth pode ler o resumo com `documents:read`. Uma rejeição
 cancela o documento. Certificados A1/A3 são concluídos no fluxo hospedado; o SDK não
 inventa os endpoints de handshake ainda não publicados.
+
+Antes da verificação, `client.signers.set_language('en', signer_access_code: codigo)` define o idioma
+da página e das mensagens deste signatário para os próximos pedidos na mesma conta. Também aceita `pt-BR`.
 
 Operações do signatário usam `signer_access_code:` sem chave/token da workspace. O fluxo inclui termos,
 confirmação de dados, OTP, identidade, imagem de assinatura, `assignments.sign`/`decline` e operações em lote em
@@ -190,7 +202,7 @@ Falhas da API levantam `Assinafy::ApiError`; OAuth usa `OAuthError < ApiError`; 
 `#retry_after` o atraso de `429`; o SDK nunca repete automaticamente. Listagens paginadas devolvem
 `{ data:, meta: }`, listas simples devolvem `Array`, binários devolvem `String` e respostas vazias devolvem `nil`.
 
-Recursos: `accounts`, `oauth`, `users`, `documents`, `contracts`, `signers`, `signer_documents`,
+Recursos: `accounts`, `teams`, `oauth`, `users`, `documents`, `contracts`, `signers`, `signer_documents`,
 `assignments`, `envelopes`, `scheduled_sends`, `templates`, `tags`, `fields`, `webhooks` e `webhook_verifier`. As assinaturas RBS ficam em
 [`sig/assinafy.rbs`](sig/assinafy.rbs).
 

@@ -160,6 +160,17 @@ RSpec.describe Assinafy::Resources::DocumentResource do
   end
 
   describe '#delete' do
+    it 'protects assigned documents without retrying an unconditional deletion' do
+      url = "#{base_url}/documents/doc"
+      stub_request(:delete, url).with(query: { unassigned_only: 'true' })
+                                .to_return(json_response({ code: 'DocumentAssigned' }, status: 409))
+      expect { resource.delete('doc', unassigned_only: true) }.to raise_error(Assinafy::ApiError) do |error|
+        expect(error.error_code).to eq('DocumentAssigned')
+      end
+      expect { resource.delete('doc', unassigned_only: 'false') }.to raise_error(Assinafy::ValidationError)
+      expect(a_request(:delete, url)).not_to have_been_made
+    end
+
     it 'raises when document ID is empty' do
       expect { resource.delete('') }.to raise_error(Assinafy::ValidationError)
     end
@@ -291,8 +302,9 @@ RSpec.describe Assinafy::Resources::DocumentResource do
         template_url = "#{base_url}/accounts/acc/templates/tmpl/documents"
         stub_request(:post, template_url).with(body: { 'signers' => [signer] })
                                          .to_return(api_envelope({ 'id' => 'doc' }))
-        stub_request(:post, "#{template_url}/estimate-cost").with(body: { 'signers' => [signer] })
-                                                            .to_return(api_envelope({ 'total_credits' => 1.5 }))
+        stub_request(:post, "#{template_url}/estimate-cost")
+          .with(body: { 'signers' => [signer.except('id')] })
+          .to_return(api_envelope({ 'total_credits' => 1.5 }))
 
         expect(resource.create_from_template('tmpl', [signer])['id']).to eq('doc')
         expect(resource.estimate_cost_from_template('tmpl', [signer])['total_credits']).to eq(1.5)
@@ -653,8 +665,9 @@ RSpec.describe Assinafy::Resources::DocumentResource do
         ] }
         path = "#{base_url}/accounts/acc/templates/template"
         stub_request(:post, "#{path}/documents").with(body: body).to_return(api_envelope({ 'id' => 'doc' }))
+        priced = body['signers'].map { |ref| ref.except('id', 'step') }
         stub_request(:post, "#{path}/documents/estimate-cost")
-          .with(body: body).to_return(api_envelope({ 'total_credits' => 1 }))
+          .with(body: { 'signers' => priced }).to_return(api_envelope({ 'total_credits' => 1 }))
 
         expect(resource.create_from_template('template', body)['id']).to eq('doc')
         expect(resource.estimate_cost_from_template('template', body)['total_credits']).to eq(1)
@@ -811,6 +824,38 @@ RSpec.describe Assinafy::Resources::DocumentResource do
       end
       stub_request(:get, 'https://api.assinafy.com.br/v1/documents/doc/watchers').to_return(api_envelope({}))
       expect { resource.watchers('doc') }.to raise_error(Assinafy::Error, /Array/)
+    end
+  end
+
+  describe 'team visibility' do
+    it 'keeps team visibility on inline uploads' do
+      stub_request(:post, "#{base_url}/accounts/acc/documents")
+        .with { |request| request.body.include?('name="team_id"') && request.body.include?('legal') }
+        .to_return(api_envelope({ id: 'doc', team_id: 'legal' }))
+
+      upload = resource.upload(buffer: '%PDF-1.7', file_name: 'contract.pdf', team_id: 'legal')
+      expect(upload['team_id']).to eq('legal')
+    end
+
+    it 'clears a team only with explicit nil' do
+      stub_request(:put, "#{base_url}/documents/doc/team").with(body: { team_id: nil })
+                                                          .to_return(api_envelope({ 'team_id' => nil }))
+
+      expect(resource.set_team('doc', nil)).to eq('team_id' => nil)
+      expect { resource.set_team('doc', '') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.upload('contract.pdf', team_id: false) }.to raise_error(Assinafy::ValidationError)
+    end
+
+    it 'sends the team and contact only on creation, keeping the estimate limited to pricing fields' do
+      path = "#{base_url}/accounts/acc/templates/template/documents"
+      payload = { team_id: 'legal', signers: [{ role_id: 'role', email: 'a@example.com', name: 'Example' }] }
+      stub_request(:post, path).with(body: payload).to_return(api_envelope({ 'team_id' => 'legal' }))
+      stub_request(:post, "#{path}/estimate-cost").with(body: { signers: [{ role_id: 'role' }] })
+                                                  .to_return(api_envelope({ 'total_credits' => 0 }))
+
+      expect(resource.create_from_template('template', payload)['team_id']).to eq('legal')
+      expect(resource.estimate_cost_from_template('template', payload)['total_credits']).to eq(0)
+      expect { resource.create_from_template('template', payload, team_id: '') }.to raise_error(Assinafy::ValidationError)
     end
   end
 end

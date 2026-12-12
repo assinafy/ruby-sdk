@@ -52,7 +52,7 @@ module Assinafy
       end
 
       # Validate an optional assignment deadline before creating remote resources.
-      # @param value [String, nil] ISO 8601 timestamp with an explicit timezone
+      # @param value [String, nil] ISO 8601 date or timestamp. Missing offsets mean UTC.
       # @return [String, nil] the unchanged deadline
       # @raise [ValidationError] on malformed or insufficiently future timestamps
       # @example
@@ -62,13 +62,13 @@ module Assinafy
         return nil if value.nil?
         raise ValidationError.new('expires_at must be a String') unless value.is_a?(String)
 
-        unless value.match?(Validation::ZONED_ISO8601) && DateTime.iso8601(value).to_time >= Time.now + 3600
-          raise ValidationError.new('expires_at must be an ISO 8601 timestamp at least one hour in the future')
-        end
+        zoned = Validation.zoned_timestamp(value)
+        raise ArgumentError unless Validation::ZONED_ISO8601.match?(zoned)
+        raise ArgumentError unless DateTime.iso8601(zoned).to_time.between?(Time.now + 3600, Time.at(4_294_967_295))
 
         value
       rescue ArgumentError
-        raise ValidationError.new('expires_at must be an ISO 8601 timestamp at least one hour in the future')
+        raise ValidationError.new('expires_at must be ISO 8601, at least 1 hour ahead, up to 2106-02-07T06:28:15Z')
       end
 
       # Unwrap an Assinafy envelope — a Hash with a numeric `status` and an

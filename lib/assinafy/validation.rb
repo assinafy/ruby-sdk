@@ -11,6 +11,12 @@ module Assinafy
 
     module_function
 
+    def zoned_timestamp(value, allow_date: true)
+      return "#{value}T23:59:00Z" if allow_date && value.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+
+      value.match?(/(?:Z|[+-]\d{2}:\d{2})\z/) ? value : "#{value}Z"
+    end
+
     def require_present(value, name)
       return value unless value.nil? || value.to_s.strip.empty?
 

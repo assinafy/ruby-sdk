@@ -389,6 +389,27 @@ module Assinafy
         end
       end
 
+      # Choose the signing page and message language for this and later requests in the workspace.
+      # @param language [String] pt-BR or en, including regional variants such as en-US
+      # @param signer_access_code [String] signer credential, available before verification
+      # @return [Hash] saved language
+      # @raise [ValidationError] for an invalid code or language
+      # @raise [ApiError, NetworkError] on request failure
+      # @see PUT /signers/language
+      # @example Query signer-access-code=code, body {"language":"en-US"}
+      #   client.signers.set_language('en-US', signer_access_code: 'code')
+      #   # => { 'language' => 'en' }
+      def set_language(language, signer_access_code:)
+        code = require_signer_access_code(signer_access_code)
+        unless require_string(language, 'Language').match?(/\A(?:pt|en)(?:-[a-z]{2})?\z/i)
+          raise ValidationError.new('Language must be pt-BR, en or a regional variant')
+        end
+
+        call('Failed to save signer language') do
+          http_put('signers/language', { language: language }, { signer_access_code: code }, workspace_auth: false)
+        end
+      end
+
       # Verify the signer's Email or Whatsapp one-time code.
       #
       # @param verification_code  [String]

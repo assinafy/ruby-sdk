@@ -270,6 +270,21 @@ module Assinafy
         call('Failed to remove envelope document') { http_delete(path) }
       end
 
+      # Move the entire envelope, including its documents.
+      # @param envelope_id [String] envelope ID
+      # @param team_id [String, nil] destination team, or nil for the whole workspace (owner only)
+      # @param account_id_override [String, nil] workspace ID
+      # @return [Hash] updated envelope
+      # @raise [ValidationError] for invalid IDs
+      # @raise [ApiError, NetworkError] on request failure
+      # @see PUT /accounts/{accountId}/envelopes/{envelopeId}/team
+      # @example Body {"team_id":null}
+      #   client.envelopes.set_team('env', nil)
+      #   # => { 'id' => 'env', 'team_id' => nil, 'documents' => [{ 'id' => 'doc' }] }
+      def set_team(envelope_id, team_id, account_id_override = nil)
+        move_to_team("#{envelope_path(envelope_id, account_id_override)}/team", team_id)
+      end
+
       private
 
       def envelopes_path(override)
@@ -350,9 +365,13 @@ module Assinafy
           raise ValidationError.new('Document signers must belong to the envelope')
         end
 
-        AssignmentResource.build_payload(method: body.fetch('method', 'virtual'), signers: selected,
-                                         entries: body['entries'], expires_at: body['expires_at'],
-                                         copy_receivers: body['copy_receiver_ids'])
+        deadline = body['expires_at']
+        deadline = deadline.to_i if deadline.is_a?(Float) && deadline.finite?
+        deadline = deadline.to_i if deadline.is_a?(String) && deadline.match?(/\A\d+\z/)
+        AssignmentResource.build_payload(
+          { method: body.fetch('method', 'virtual'), signers: selected, entries: body['entries'],
+            expires_at: deadline, copy_receiver_ids: body['copy_receiver_ids'] }, require_signers: true
+        )
         Utils.require_credit_ceiling(body['max_total_credits'])
         body
       end

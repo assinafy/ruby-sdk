@@ -109,8 +109,14 @@ RSpec.describe Assinafy::Utils do
       end
     end
 
-    it 'rejects malformed, impossible, timezone-free and too-soon deadlines' do
-      ['', 'not-a-date', '2099-02-30T12:00:00Z', '2099-12-31', '2099-12-31T12:00:00',
+    it 'accepts dates, unzoned timestamps and the last supported UTC second' do
+      %w[2099-12-31 2099-12-31T12:00:00 2106-02-07T06:28:15Z].each do |value|
+        expect(described_class.require_expiration(value)).to eq(value)
+      end
+    end
+
+    it 'rejects malformed, impossible, out-of-range and too-soon deadlines' do
+      ['', 'not-a-date', '2099-02-30T12:00:00Z', '2099-02-30', '2106-02-07T06:28:16Z',
        (Time.now + 1800).iso8601].each do |value|
         expect { described_class.require_expiration(value) }.to raise_error(Assinafy::ValidationError)
       end

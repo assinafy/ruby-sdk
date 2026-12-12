@@ -138,6 +138,14 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
     expect(resource.add_document('env', document)).to eq(envelope)
   end
 
+  it 'supports fractional and numeric text Unix deadlines on envelope documents' do
+    [4_000_000_000.5, '4000000000'].each do |deadline|
+      payload[:documents].first[:expires_at] = deadline
+      stub_request(:post, base_url).with(body: payload.to_json).to_return(api_envelope(envelope))
+      expect(resource.create(payload)).to eq(envelope)
+    end
+  end
+
   it 'estimates the whole envelope reminder without sending one' do
     cost = { 'total' => 0, 'has_sufficient_credits' => true }
     request = stub_request(:post, "#{base_url}/env/signers/signer/estimate-resend-cost")
@@ -170,5 +178,15 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
     expect(payload).to eq(original)
     payload[:documents][0][:expires_at] = time + 7199
     expect { resource.schedule(payload, send_at: time) }.to raise_error(Assinafy::ValidationError)
+  end
+
+  describe '#set_team' do
+    it 'files the entire envelope and rejects an empty team' do
+      result = envelope.merge('team_id' => 'legal')
+      stub_request(:put, "#{base_url}/env/team").with(body: { team_id: 'legal' }).to_return(api_envelope(result))
+
+      expect(resource.set_team('env', 'legal')).to eq(result)
+      expect { resource.set_team('env', '') }.to raise_error(Assinafy::ValidationError)
+    end
   end
 end

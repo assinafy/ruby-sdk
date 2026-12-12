@@ -12,6 +12,9 @@ RSpec.describe Assinafy::Client do
 
       aggregate_failures do
         expect(client.accounts).to         be_a(Assinafy::Resources::AccountResource)
+        expect(client.teams).to            be_a(Assinafy::Resources::TeamResource)
+        expect(client.envelopes).to        be_a(Assinafy::Resources::EnvelopeResource)
+        expect(client.scheduled_sends).to  be_a(Assinafy::Resources::ScheduledSendResource)
         expect(client.users).to            be_a(Assinafy::Resources::UserResource)
         expect(client.documents).to        be_a(Assinafy::Resources::DocumentResource)
         expect(client.contracts).to        be_a(Assinafy::Resources::ContractResource)
@@ -149,6 +152,35 @@ RSpec.describe Assinafy::Client do
     end
   end
 
+  describe 'embedded signing in a team' do
+    let(:base) { 'https://api.assinafy.com.br/v1' }
+    let(:client) { described_class.new(api_key: 'key', account_id: 'acc') }
+    let(:token) { 'a' * 64 }
+
+    it 'keeps team filing and session creation separate from signer language selection' do
+      workspace = { 'X-Api-Key' => 'key' }
+      stub_request(:post, "#{base}/accounts/acc/teams")
+        .with(headers: workspace, body: { name: 'Legal' }).to_return(api_envelope({ id: 'team' }))
+      stub_request(:put, "#{base}/accounts/acc/envelopes/env/team")
+        .with(headers: workspace, body: { team_id: 'team' }).to_return(api_envelope({ documents: [{ id: 'doc' }] }))
+      stub_request(:post, "#{base}/documents/doc/assignments/asg/signers/s/embed-sessions")
+        .with(headers: workspace).to_return(api_envelope({ url: "https://app.example.com/embed/#{token}" }))
+      stub_request(:post, "#{base}/embed/sessions/#{token}/exchange")
+        .with { |request| without_workspace_auth?(request) }.to_return(api_envelope({ signer_access_code: 'code' }))
+      stub_request(:put, "#{base}/signers/language")
+        .with(query: { 'signer-access-code' => 'code' }, body: { language: 'pt-BR' }) do |request|
+          without_workspace_auth?(request)
+        end.to_return(api_envelope({ language: 'pt-BR' }))
+
+      team = client.teams.create(name: 'Legal')
+      envelope = client.envelopes.set_team('env', team.fetch('id'))
+      session = client.assignments.create_embed_session(envelope.dig('documents', 0, 'id'), 'asg', 's')
+      signer = client.assignments.exchange_embed_session(session.fetch('url').split('/').last)
+      result = client.signers.set_language('pt-BR', signer_access_code: signer.fetch('signer_access_code'))
+      expect(result).to eq('language' => 'pt-BR')
+    end
+  end
+
   describe '#upload_and_request_signatures' do
     let(:base_url) { 'https://api.assinafy.com.br/v1' }
     let(:client)   { described_class.new(api_key: 'test-key', account_id: 'acc', base_url: base_url) }
@@ -184,9 +216,12 @@ RSpec.describe Assinafy::Client do
       stub_assignment
 
       result = client.upload_and_request_signatures(
-        source: pdf_source, signers: signers, message: 'Please sign'
+        source: pdf_source, signers: signers, message: 'Please sign', team_id: 'legal'
       )
 
+      expect(a_request(:post, "#{base_url}/accounts/acc/documents")
+        .with { |request| request.body.include?('name="team_id"') && request.body.include?('legal') })
+        .to have_been_made
       expect(result[:document]['id']).to eq('doc-1')
       expect(result[:document]['status']).to eq('metadata_ready')
       expect(result[:assignment]['id']).to eq('asg-1')
@@ -287,6 +322,8 @@ RSpec.describe Assinafy::Client do
     it 'requires the contact each notification uses and valid assignment keys before uploading' do
       invalid = [
         [{ full_name: 'No Email' }],
+        [signers.first.merge(verification_method: 'DigitalCertificate')],
+        [signers.first.merge(verification_method: 'IdDocumentFaceMatchBasic', government_id: ' ')],
         [{ full_name: 'No Phone', email: 'signer@example.com', verification_method: 'Whatsapp' }],
         [{ full_name: 'Certificate', whatsapp_phone_number: '+5511999999999',
            verification_method: 'DigitalCertificate' }],

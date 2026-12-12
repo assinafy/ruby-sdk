@@ -2,6 +2,25 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.6.0] - 2026-12-12
+
+### Added
+
+- Manage teams, membership, document and envelope visibility, and the reach of existing member credentials.
+- Read and update workspace identity. Select a team during upload, template generation or the signing workflow.
+- Choose the signer’s language before verification. OAuth discovery includes `teams:read` and `teams:write`.
+- Protect assigned documents from deletion with `unassigned_only: true`.
+
+### Changed
+
+- Collect assignments can infer signers from placed fields. Deadlines accept dates and timestamps without offsets,
+  and assignment creation accepts Unix seconds.
+
+### Fixed
+
+- Count inferred collect signers once and omit creation-only fields from assignment and template estimates.
+- Check for a government ID before uploading a document for certificate or biometric signing.
+
 ## [2.5.0] - 2026-12-08
 
 ### Added

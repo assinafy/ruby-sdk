@@ -66,6 +66,7 @@ RSpec.describe Assinafy::Resources::ScheduledSendResource do
 
   it 'preserves fractional deadlines at the two-hour boundary and assumes UTC without an offset' do
     send_time = Time.iso8601('2026-11-24T12:00:00.5Z')
+    expect(described_class.scheduled_expiration('2026-11-24', send_time)).to eq('2026-11-24T23:59:00Z')
     expect(described_class.scheduled_expiration('2026-11-24T14:00:00.5Z', send_time))
       .to eq('2026-11-24T14:00:00.5Z')
     expect(described_class.scheduled_expiration('2026-11-24T14:00:00.5', send_time))

@@ -9,7 +9,7 @@ Gem::Specification.new do |spec|
   spec.email   = ['sdk@assinafy.com.br']
 
   spec.summary     = 'Ruby SDK for the Assinafy digital signature API'
-  spec.description = 'Ruby SDK for Assinafy. Covers the documented OAuth 2.1, account, ' \
+  spec.description = 'Ruby SDK for Assinafy. Covers the documented OAuth 2.1, account, team, ' \
                      'user, document, envelope, contract, signer, assignment, scheduled-send, webhook, template, ' \
                      'tag, and field APIs, ' \
                      'plus the high-level upload_and_request_signatures helper.'
