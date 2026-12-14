@@ -136,14 +136,7 @@ module Assinafy
           validate_optional_fields!(p)
 
           result = { method: method }
-          normalised = signers.map { |ref| normalise_signer_ref(ref, options) }
-          validate_certificate_method!(method, normalised)
-          validate_signing_steps!(normalised, options)
-          if method == 'collect' && normalised.all? { |signer| signer[:id] }
-            inferred = validate_collect_entries!(entries, normalised, options[:require_signers])
-            # Pricing needs one descriptor per signer, including those inferred from placed fields.
-            normalised.concat(inferred.map { {} }) if options[:allow_signers_without_id]
-          end
+          normalised = assignment_signers(signers, method, entries, options)
           result[:signers] = normalised unless normalised.empty?
           add_optional_fields!(result, p)
           result[:entries] = entries if entries
@@ -151,6 +144,22 @@ module Assinafy
         end
 
         private
+
+        def assignment_signers(signers, method, entries, options)
+          normalised = signers.map { |ref| normalise_signer_ref(ref, options) }
+          ids = normalised.filter_map { |signer| signer[:id]&.rstrip&.downcase }
+          raise ValidationError.new('Signers must be distinct') unless ids.uniq == ids
+
+          validate_certificate_method!(method, normalised)
+          validate_signing_steps!(normalised, options)
+          if method == 'collect' && ids.size == normalised.size
+            exact = options[:require_signers] || normalised.any? { |signer| signer[:step] }
+            inferred = validate_collect_entries!(entries, ids, exact)
+            # Pricing needs one descriptor per signer, including those inferred from placed fields.
+            normalised.concat(inferred.map { {} }) if options[:allow_signers_without_id]
+          end
+          normalised
+        end
 
         def add_optional_fields!(result, payload)
           OPTIONAL_FIELDS.each { |key| result[key] = payload[key] if payload[key] }
@@ -178,11 +187,11 @@ module Assinafy
             raise ValidationError.new('message must be a String', { message: payload[:message] })
           end
 
-          validate_deadline!(payload[:expires_at])
+          Utils.require_expiration(payload[:expires_at])
           Utils.require_credit_ceiling(payload[:max_total_credits])
           require_one_of(payload[:reminder], REMINDERS, 'reminder') unless payload[:reminder].nil?
 
-          receivers = payload[:copy_receiver_ids] || payload[:copy_receivers]
+          receivers = payload.fetch(:copy_receiver_ids, payload[:copy_receivers])
           return if receivers.nil?
 
           unless receivers.is_a?(Array) && receivers.all? { |id| id.is_a?(String) && !id.strip.empty? }
@@ -193,23 +202,12 @@ module Assinafy
           end
         end
 
-        def validate_deadline!(value)
-          return if [nil, 0, ''].include?(value)
-
-          Utils.require_expiration(value.is_a?(Integer) ? Time.at(value).utc.iso8601 : value)
-        end
-
-        def validate_collect_entries!(entries, signers, exact)
-          signer_ids = signers.map { |signer| signer[:id] }
-          if signer_ids.uniq != signer_ids
-            raise ValidationError.new('Collect signers must be distinct')
-          end
-
-          assigned = entries.flat_map { |entry| collect_signer_ids(entry) }
+        def validate_collect_entries!(entries, signer_ids, exact)
+          assigned = entries.flat_map { |entry| collect_signer_ids(entry) }.map(&:downcase)
           raise ValidationError.new('Collect requires at least one field') if assigned.empty?
 
           inferred = assigned.uniq - signer_ids
-          if inferred.any? && (exact || signers.any? { |signer| signer[:step] })
+          if inferred.any? && exact
             raise ValidationError.new('Every field signer must be listed when using steps, scheduling or envelopes')
           end
           unless (signer_ids - assigned).empty?
@@ -528,7 +526,7 @@ module Assinafy
       #
       # @param document_id   [String]
       # @param assignment_id [String]
-      # @param expires_at    [String, nil] ISO 8601 timestamp, or nil for no expiry
+      # @param expires_at [String, Integer, nil] ISO 8601 date/time or Unix seconds. Nil, zero or empty text clears it.
       # @return [Hash] the updated assignment object (same shape as {#create}; expires_at reflects
       #   the new value — nil when cleared)
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -796,6 +794,8 @@ module Assinafy
       # Submit signatures for an assignment as a signer.
       # Virtual assignments send []; collect requires stored signature and initial images.
       # Omitted read-only/optional collect fields are filled or left empty by the API.
+      # Use booleans for checkboxes, exact option text for choices, and numbers or text for numeric fields.
+      # For optional items, nil sends JSON null and an omitted value stays absent.
       #
       # The API uses camelCase for this body. Callers may pass snake_case
       # (`item_id`, `field_id`, `page_id`, `value`) — this method maps them
@@ -915,7 +915,10 @@ module Assinafy
           require_id(normalised[key], "Assignment item #{key}")
         end
         value = normalised['value']
-        raise ValidationError.new('Assignment item value must be a String') unless value.is_a?(String)
+        unless value.nil? || value.is_a?(String) || value.is_a?(Integer) ||
+               (value.is_a?(Float) && value.finite?) || [true, false].include?(value)
+          raise ValidationError.new('Assignment item value must be text, a finite number, a boolean or nil')
+        end
 
         normalised
       end

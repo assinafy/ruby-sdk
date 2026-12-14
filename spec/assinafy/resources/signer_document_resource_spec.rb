@@ -283,23 +283,37 @@ RSpec.describe Assinafy::Resources::SignerDocumentResource do
     end
 
     it 'downloads both certified variants with only a link token' do
+      token = 'ab' * 32
       ['', '/pades'].each do |suffix|
-        stub_request(:get, "#{base_url}/signers/downloads/link-token#{suffix}") do |request|
+        stub_request(:get, "#{base_url}/signers/downloads/#{token}#{suffix}") do |request|
           without_workspace_auth?(request) && request.uri.query.nil?
         end.to_return(status: 200, body: 'PDF', headers: { 'Content-Type' => 'application/pdf' })
       end
 
-      expect(resource.download_certified_copy('link-token')).to eq('PDF')
-      expect(resource.download_certified_copy('link-token', pades: true)).to eq('PDF')
+      expect(resource.download_certified_copy(token)).to eq('PDF')
+      expect(resource.download_certified_copy(token, pades: true)).to eq('PDF')
       expect { resource.download_certified_copy('../token') }.to raise_error(Assinafy::ValidationError)
-      expect { resource.download_certified_copy('link-token', pades: 'true') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.download_certified_copy(token, pades: 'true') }.to raise_error(Assinafy::ValidationError)
+    end
+
+    it 'validates the download token and reports a missing PAdES version' do
+      ['a' * 63, 'F' * 64, 'z' * 64].each do |token|
+        expect { resource.download_certified_copy(token) }.to raise_error(Assinafy::ValidationError)
+      end
+
+      token = 'd' * 64
+      stub_request(:get, "#{base_url}/signers/downloads/#{token}/pades")
+        .to_return(json_response({ message: 'No PAdES version' }, status: 404))
+      expect { resource.download_certified_copy(token, pades: true) }
+        .to raise_error(Assinafy::ApiError) { |error| expect(error.status_code).to eq(404) }
     end
 
     it 'surfaces an expired-link redirect without following it' do
-      path = "#{base_url}/signers/downloads/link-token"
+      token = 'c' * 64
+      path = "#{base_url}/signers/downloads/#{token}"
       stub_request(:get, path).to_return(status: 302, headers: { 'Location' => 'https://example.com/expired' })
 
-      expect { resource.download_certified_copy('link-token') }.to raise_error(Assinafy::ApiError) do |error|
+      expect { resource.download_certified_copy(token) }.to raise_error(Assinafy::ApiError) do |error|
         expect(error.status_code).to eq(302)
       end
       expect(a_request(:get, 'https://example.com/expired')).not_to have_been_made

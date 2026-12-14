@@ -322,13 +322,16 @@ steps. Scheduled sends require an explicit list. Steps are
 all-or-none, positive, and contiguous from 1; equal steps sign in parallel, and each step is notified when the
 previous one finishes. A certificate signer is alone in its step. Deadlines must be at least one hour ahead and no later than
 `2106-02-07T06:28:15Z`. ISO timestamps without an offset use UTC. A date alone means 23:59 UTC.
-Assignment creation also accepts Unix seconds, with `0`, `''` or `nil` for no deadline.
+Assignment creation, template generation and resets also accept Unix seconds as integers or numeric strings.
+Use `0`, `'0'`, `''` or `nil` for no deadline. A reset always requires the last argument.
+List a contact only once, even if its ID differs in case or trailing spaces.
 
 For collect estimates the SDK counts distinct field signers and supplies the default pricing descriptor
 for each inferred signer. A method-only estimate needs one descriptor per signer. Template estimates
 send only role IDs and methods. Keep names, email addresses, team IDs and idempotency keys for creation.
 
-For a template, bind one distinct signer to each role; processing creates the document's assignment:
+Bind a distinct signer to each `Signer` role. Supply a `CopyReceiver` entry only for someone who should receive
+a copy. Fill `Editor` fields through `editor_fields`. Processing creates the assignment after upload.
 
 ```ruby
 role_signer = {
@@ -777,8 +780,8 @@ client.documents.verify('signature-hash')
 client.documents.public_info('document-id')
 client.documents.send_token('document-id', recipient: 'signer@example.com')
 client.documents.list_tags('document-id')
-client.documents.replace_tags('document-id', ['tag-id-1', 'tag-id-2'])
-client.documents.append_tags('document-id', ['tag-id-3'])
+client.documents.replace_tags('document-id', ['Contracts', 'Sales'])
+client.documents.append_tags('document-id', ['Urgent'])
 client.documents.detach_tag('document-id', 'tag-id')
 
 client.documents.create_from_template(
@@ -792,8 +795,8 @@ client.documents.fully_signed?('document-id')
 client.documents.signing_progress('document-id')   # => { signed: 1, total: 2, pending: 1, percentage: 50.0 }
 ```
 
-An Array `tags` filter is sent as comma-separated tag IDs. The tag arrays of `replace_tags`/`append_tags` take tag
-IDs.
+An Array `tags` filter is sent as comma-separated tag IDs. Use tag names for `replace_tags` and `append_tags`.
+The API can create a new tag for an unknown name. Use the returned ID to detach a tag.
 
 Activities default to twenty per page. `activities` preserves the Array return; `activities_page` exposes the
 pagination headers so callers can traverse every event. Signed thumbnails/pages use `artifact: 'certificated'`
@@ -872,7 +875,7 @@ client.documents.notification_history('document-id') # signer_id plus records wi
 client.envelopes.estimate_resend_cost('envelope-id', 'signer-id') # total, breakdown, credit_balance, has_sufficient_credits
 ```
 
-Scheduling creates no assignment, invitation or charge until delivery. `send_at` accepts Unix seconds or
+Scheduling requires an active paid plan or contract. It creates no assignment, invitation or charge until delivery. `send_at` accepts Unix seconds or
 ISO 8601 (no offset means UTC), one hour to 90 days ahead. Each document's deadline must be at least two hours
 later. All schedule operations, including listing, need OAuth `documents:write`. Delivery uses the original
 member's permissions and then-current balance, plan and price; preserve `max_total_credits` to bound charges.
@@ -1043,12 +1046,15 @@ client.signer_documents.decline_multiple(%w[document-id-1 document-id-2], declin
 client.signer_documents.download('signer-id', 'document-id', signer_access_code: 'code') # original PDF only
 client.signer_documents.send_certified_copy(signer_access_code: 'code', document_id: 'document-id')
 # => { 'available' => true, 'notification_method' => 'Email', 'resends_left' => 2, 'sent_to' => 'a***@example.com' }
-client.signer_documents.download_certified_copy('download-token', pades: false) # binary PDF, token only
-client.signer_documents.resend_certified_copy('download-token') # delivery metadata as above
+client.signer_documents.download_certified_copy(token) # binary PDF, token only
+client.signer_documents.download_certified_copy(token, pades: true) # qualified PDF when available
+client.signer_documents.resend_certified_copy(token) # delivery metadata as above
 ```
 
 Signer downloads require the access code and serve only `original`; use the workspace download API for other
-artifacts. Certified copies are delivered by email or WhatsApp with their own download token. An expired token's
+artifacts. Certified copies are delivered by email or WhatsApp with their own download token.
+Use the 64 lowercase hexadecimal characters from the link. Completion links last seven days and replacements
+last 30 minutes. A missing PAdES version raises `ApiError` with status `404`. An expired token's
 `302` is exposed as `ApiError`; the SDK does not follow it. For an envelope, pass `document_id` when selecting a
 document or requesting its copy; `assignments.signer_document(expand: 'envelope', signer_access_code: 'code')`
 includes the envelope's remaining documents.
@@ -1073,14 +1079,36 @@ needs one entry per role, using a distinct existing signer ID or an `email`/`nam
 ### Tags
 
 ```ruby
-client.tags.list(search: 'contract')
+client.tags.list(search: 'contract', expand: 'in_use,documents_count,templates_count,default_for_templates_count')
 client.tags.create(name: 'Contracts', color: 'ff8800')  # a leading # is stripped before sending
 client.tags.update('tag-id', name: 'Sales Contracts', color: nil)  # nil clears the color
 client.tags.delete('tag-id')              # fails with 409 if the tag is in use
 client.tags.delete('tag-id', force: true) # detaches from documents/templates first
 ```
 
+Tag names allow up to 64 characters after trimming and collapsing whitespace. Reading `in_use` or
+`documents_count` and deleting a tag require visibility of every team.
+
 ### Fields
+
+A `choice` field needs 2–20 distinct options. Each allows up to 100 Windows-1252 characters without
+surrounding spaces, control characters, angle brackets or HTML entities. Use `menu` (default) or `radio`
+for `display`. Changing the options affects future assignments. For an existing assignment read
+`item['field']['choices']` and submit the selected text exactly.
+
+```ruby
+plan = client.fields.create(type: 'choice', name: 'Plan', choices: %w[Monthly Annual], display: 'radio')
+# POST body {"type":"choice","name":"Plan","choices":["Monthly","Annual"],"display":"radio"}
+# => { 'resource' => 'field_definition', 'id' => 'field-id', 'name' => 'Plan', 'type' => 'choice',
+#      'choices' => ['Monthly', 'Annual'], 'display' => 'radio', 'is_required' => true, 'is_active' => true }
+client.fields.update(plan.fetch('id'), display: nil, is_required: false)
+# PUT body {"display":null,"is_required":false}
+# => the updated field with 'display' => 'menu' and 'is_required' => false
+```
+
+For `assignments.sign`, pass `true` or `false` for a checkbox. A required checkbox needs `true`.
+Number fields accept numbers or strings. Optional items may omit `value` or send `nil` as JSON null.
+The API validates each value against the field placed on that item.
 
 ```ruby
 client.fields.types                                           # GET /field-types

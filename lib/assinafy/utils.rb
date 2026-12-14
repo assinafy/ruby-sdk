@@ -52,23 +52,31 @@ module Assinafy
       end
 
       # Validate an optional assignment deadline before creating remote resources.
-      # @param value [String, nil] ISO 8601 date or timestamp. Missing offsets mean UTC.
-      # @return [String, nil] the unchanged deadline
+      # @param value [String, Integer, nil] ISO 8601 date or timestamp, or Unix seconds.
+      #   Missing offsets mean UTC. Zero, empty text and nil clear the deadline.
+      # @return [String, Integer, nil] the unchanged deadline
       # @raise [ValidationError] on malformed or insufficiently future timestamps
       # @example
       #   Assinafy::Utils.require_expiration('2099-12-31T23:59:59Z') # => '2099-12-31T23:59:59Z'
       #   Assinafy::Utils.require_expiration(nil) # => nil
       def require_expiration(value)
-        return nil if value.nil?
-        raise ValidationError.new('expires_at must be a String') unless value.is_a?(String)
+        return value if [nil, '', '0'].include?(value) || value.eql?(0)
 
-        zoned = Validation.zoned_timestamp(value)
-        raise ArgumentError unless Validation::ZONED_ISO8601.match?(zoned)
-        raise ArgumentError unless DateTime.iso8601(zoned).to_time.between?(Time.now + 3600, Time.at(4_294_967_295))
+        if value.is_a?(Integer) || (value.is_a?(String) && value.match?(/\A\d+\z/))
+          time = Time.at(value.to_i)
+        else
+          raise ArgumentError unless value.is_a?(String)
+
+          zoned = Validation.zoned_timestamp(value)
+          raise ArgumentError unless Validation::ZONED_ISO8601.match?(zoned)
+
+          time = DateTime.iso8601(zoned).to_time
+        end
+        raise ArgumentError unless time.between?(Time.now + 3600, Time.at(4_294_967_295))
 
         value
-      rescue ArgumentError
-        raise ValidationError.new('expires_at must be ISO 8601, at least 1 hour ahead, up to 2106-02-07T06:28:15Z')
+      rescue ArgumentError, RangeError
+        raise ValidationError.new('expires_at must be ISO 8601 or Unix seconds, 1 hour ahead to 2106-02-07T06:28:15Z')
       end
 
       # Unwrap an Assinafy envelope — a Hash with a numeric `status` and an

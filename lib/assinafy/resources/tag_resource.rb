@@ -12,7 +12,8 @@ module Assinafy
     class TagResource < BaseResource
       # List tags in the workspace, ordered alphabetically by name.
       #
-      # @param params [Hash] documented `search` query; additional deployment-specific keys are forwarded
+      # @param params [Hash] search and comma-separated expand (in_use, documents_count, templates_count,
+      #   default_for_templates_count)
       # @param account_id_override [String, nil]
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { ... } }`; `meta` is absent when the
       #   response carries no pagination headers
@@ -168,12 +169,7 @@ module Assinafy
       def tag_payload(payload, require_name:)
         body = nullable_body(require_payload(payload, 'Tag payload'), %w[color])
 
-        if require_name || body.key?('name')
-          problem = require_name ? 'is required' : 'cannot be blank'
-          raise ValidationError.new("Tag name #{problem}") if body['name'].to_s.strip.empty?
-
-          require_string(body['name'], 'Tag name')
-        end
+        require_tag_name(body['name']) if require_name || body.key?('name')
         unless body['color'].nil?
           color = require_string(body['color'], 'Tag color')
           raise ValidationError.new('Tag color must be a 6-digit hex color') unless color.match?(/\A#?[0-9a-f]{6}\z/i)

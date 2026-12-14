@@ -31,6 +31,7 @@ module Assinafy
         def scheduled_expiration(value, send_time)
           return nil if value.nil?
 
+          value = value.to_i if value.is_a?(String) && value.match?(/\A\d+\z/)
           time = schedule_time(value, 'expires_at')
           raise ValidationError.new('expires_at must be at least two hours after send_at') if time < send_time + 7200
 

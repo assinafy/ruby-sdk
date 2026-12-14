@@ -109,7 +109,7 @@ module Assinafy
     EMAIL_PATTERN: Regexp
 
     def self.require_email: (String email) -> String
-    def self.require_expiration: (String? value) -> String?
+    def self.require_expiration: (String | Integer | nil value) -> (String | Integer | nil)
 
     def self.handle_assinafy_response: (untyped body) -> untyped
     def self.clean_params: (params? hash) -> params
@@ -419,7 +419,7 @@ module Assinafy
       def list: (?params params, ?String? account_id_override) -> list_result
       def create: (String document_id, params payload) -> api_object
       def estimate_cost: (String document_id, params payload) -> api_object
-      def reset_expiration: (String document_id, String assignment_id, String? expires_at) -> api_object
+      def reset_expiration: (String document_id, String assignment_id, String | Integer | nil expires_at) -> api_object
       def resend_notification: (String document_id, String assignment_id, String signer_id) -> api_object
       def estimate_resend_cost: (String document_id, String assignment_id, String signer_id) -> api_object
       def identity_review: (String document_id, String assignment_id, String signer_id) -> api_object

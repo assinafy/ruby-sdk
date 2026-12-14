@@ -367,7 +367,6 @@ module Assinafy
 
         deadline = body['expires_at']
         deadline = deadline.to_i if deadline.is_a?(Float) && deadline.finite?
-        deadline = deadline.to_i if deadline.is_a?(String) && deadline.match?(/\A\d+\z/)
         AssignmentResource.build_payload(
           { method: body.fetch('method', 'virtual'), signers: selected, entries: body['entries'],
             expires_at: deadline, copy_receiver_ids: body['copy_receiver_ids'] }, require_signers: true

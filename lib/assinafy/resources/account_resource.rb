@@ -80,7 +80,7 @@ module Assinafy
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
-      # @param expand [String, nil] `signing_features` adds five boolean feature flags
+      # @param expand [String, nil] `signing_features` includes plan feature flags
       # @see GET /accounts/{account_id}
       # @example Fetch the current account
       #   # Request: GET /accounts/{account_id}

@@ -340,12 +340,13 @@ RSpec.describe Assinafy::Resources::OAuthResource do
       }
     end
 
-    it 'gets the flat claims object with workspace credentials attached' do
+    it 'gets the flat claims object with the OAuth bearer token' do
+      client = Assinafy::Client.new(token: 'access-token')
       stub_request(:get, "#{base_url}/oauth/userinfo")
-        .with(headers: { 'X-Api-Key' => 'test-key' })
+        .with(headers: { 'Authorization' => 'Bearer access-token' }) { |req| !req.headers.key?('X-Api-Key') }
         .to_return(json_response(claims))
 
-      expect(resource.userinfo).to eq(claims)
+      expect(client.oauth.userinfo).to eq(claims)
     end
 
     # A 403 names the missing scope in WWW-Authenticate; losing that header

@@ -168,7 +168,8 @@ Prices depend on the plan; `estimate_cost` returns the exact charge with its bre
 notification method per signer. Steps are all-or-none, positive and contiguous from 1; equal
 steps sign in parallel. Collect assignments infer signers from fields. List signers to customize their methods
 or steps. Deadlines must be at least one hour ahead. Missing offsets mean UTC and dates alone mean 23:59 UTC.
-Assignment creation also accepts Unix seconds. `sign_as` records a signing
+Assignments, template generation and deadline resets accept Unix seconds as integers or numeric strings.
+Pass `nil` to `reset_expiration` to remove a deadline. `sign_as` records a signing
 capacity (`AssignmentResource::SIGNER_CAPACITIES`). The SDK validates the method, notification channel,
 steps and capacity locally.
 
@@ -177,12 +178,15 @@ steps and capacity locally.
   uses `assignments.identity_review`, `identity_review_image` and `decide_identity_review`; a rejection cancels
   the document.
 - **A1/A3 certificate:** the signer completes the hosted Web PKI flow from `signing_urls`; the `pades` artifact
-  carries the qualified signature.
+  carries the qualified signature. With a completion link token, use
+  `client.signer_documents.download_certified_copy(token, pades: true)` to download it.
 - **Language** — `client.signers.set_language('en', signer_access_code: code)` sets the signing page and
   messages for this and later requests in the workspace. The signer may choose `en` or `pt-BR` before verification.
 - **Signer side:** calls take `signer_access_code:` and never send workspace credentials. Virtual assignments
   sign with `assignments.sign(document_id, assignment_id, [], signer_access_code:)`; collect assignments first
-  store signature and initial images (PNG or JPEG) and send the field values. The same code authenticates
+  store signature and initial images (PNG or JPEG) and send the field values. Use booleans for checkboxes,
+  exact option text for choices, and numbers or strings for numeric fields. Optional values can be omitted.
+  See [Fields](docs/GUIDE.md#fields). The same code authenticates
   `documents.details`, original downloads, thumbnails and pages; expansions and signed renders remain workspace-only.
 
 ### Templates, envelopes and scheduled sends
@@ -203,7 +207,8 @@ client.scheduled_sends.list                    # also cancel(id) and send_now(id
 ```
 
 A template document starts `uploaded` with `assignment: nil`; follow it until `pending_signature`. Envelopes group
-up to 20 documents and 20 signers, and `envelopes.schedule` schedules one. A scheduled send creates and charges
+up to 20 documents and 20 signers, and `envelopes.schedule` schedules one. Scheduling requires an active paid plan or contract.
+A scheduled send creates and charges
 nothing until delivery, one hour to 90 days ahead. Reuse the same idempotency key after a lost template or
 envelope creation response. Scheduled sends take no idempotency key.
 `max_total_credits` refuses a creation above the approved cost with `409 CreditCeilingExceeded`.

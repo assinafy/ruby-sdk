@@ -323,21 +323,27 @@ module Assinafy
       end
 
       # Download a certified PDF with the token from a completion or resend message.
-      # An expired link returns 302 as ApiError; redirects are never followed.
+      # Completion links last seven days and replacement links last 30 minutes.
+      # An expired link raises ApiError (302). A missing PAdES version raises ApiError (404).
       #
-      # @param token [String] download-link token
+      # @param token [String] 64 lowercase hexadecimal characters
       # @param pades [Boolean] request the PAdES variant, when available
       # @return [String] binary PDF bytes
       # @raise [Assinafy::ValidationError] on an invalid token or pades flag
       # @raise [Assinafy::ApiError] on an expired link or unavailable artifact
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @see GET /signers/downloads/{token}
+      # @see GET /signers/downloads/{token}/pades
       # @example Download using the link token alone (no request body)
-      #   client.signer_documents.download_certified_copy('download-token')
-      #   # GET /signers/downloads/download-token
+      #   client.signer_documents.download_certified_copy(token, pades: true)
+      #   # GET /signers/downloads/{token}/pades
       #   # => "%PDF-1.7..." # binary String
       def download_certified_copy(token, pades: false)
         link_token = require_id(token, 'Download token')
+        unless link_token.match?(/\A[a-f0-9]{64}\z/)
+          raise ValidationError.new('Download token must contain 64 lowercase hexadecimal characters')
+        end
+
         require_boolean(pades, 'pades')
         path = "signers/downloads/#{link_token}"
         path += '/pades' if pades

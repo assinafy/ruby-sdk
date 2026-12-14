@@ -71,7 +71,7 @@ oauth_client = Assinafy::Client.new(token: tokens.fetch('access_token'), account
 Persista workspace, escopos, expiração e tokens criptografados. `offline_access` solicita o refresh token, mas não
 aparece no `scope` devolvido. Renove sob um lock por conexão e salve atomicamente o novo access token e o novo
 refresh token; cada refresh aposenta o anterior. Nunca repita token/revoke por middleware. Ao desconectar, revogue
-o refresh token mais recente. `client.oauth.userinfo`, `protected_resource_metadata` e
+o refresh token mais recente. `oauth_client.oauth.userinfo`, `protected_resource_metadata` e
 `authorization_server_metadata` completam o fluxo.
 
 ## Fluxo completo de assinatura
@@ -123,7 +123,7 @@ Para vários documentos na mesma solicitação, use `client.envelopes.estimate_c
 e artefatos; a criação aceita `idempotency_key:` e `max_total_credits` limita o gasto. A mesma proteção de custo
 existe em assignments e templates. Consulte uso e recursos do plano em `accounts.usage` e `accounts.get`.
 
-`assignments.schedule` e `envelopes.schedule` recebem `send_at:` (de uma hora a 90 dias); acompanhe, cancele ou
+`assignments.schedule` e `envelopes.schedule` exigem plano pago ativo ou contrato e recebem `send_at:` (de uma hora a 90 dias); acompanhe, cancele ou
 antecipe com `scheduled_sends`. Também há `documents.signer_capacities`, `watchers`/`set_watchers`,
 `notification_history` e `documents.cancel`, que interrompe a assinatura e mantém o documento. Veja o
 [guia de integração](docs/GUIDE.md#scheduled-sends-and-document-recipients).
@@ -145,7 +145,8 @@ notificação por signatário. Etapas são opcionais, mas, quando usadas, devem 
 contíguas a partir de 1 e atribuídas a todos; valores iguais são paralelos. Um signatário de certificado fica
 sozinho na etapa. Em `collect`, os campos identificam os signatários. Liste-os para configurar métodos ou etapas.
 O prazo deve ficar pelo menos uma hora no futuro. Sem fuso, vale UTC. Uma data sem hora vence às 23h59 UTC.
-Na criação do assignment, `expires_at` também aceita segundos Unix.
+Na criação de assignments e documentos por template e em `reset_expiration`, o prazo também aceita
+segundos Unix em número inteiro ou texto. Para remover o prazo, passe `nil` explicitamente ao redefini-lo.
 
 Na biometria, `signers.start_identity_verification(consent: true, signer_access_code:)` devolve uma URL bearer:
 preserve o fragmento e não a armazene em logs ou browser storage. O revisor usa `assignments.identity_review`,
@@ -160,12 +161,16 @@ da página e das mensagens deste signatário para os próximos pedidos na mesma 
 Operações do signatário usam `signer_access_code:` sem chave/token da workspace. O fluxo inclui termos,
 confirmação de dados, OTP, identidade, imagem de assinatura, `assignments.sign`/`decline` e operações em lote em
 `signer_documents`. Para `virtual`, envie `[]` a `assignments.sign`; para `collect`, grave imagens PNG ou JPEG de
-assinatura e rubrica. O mesmo código autentica `documents.details`, o download original, thumbnails e páginas;
+assinatura e rubrica. Envie `true` ou `false` para `checkbox`, o texto exato para `choice` e um número ou texto
+para `number`. Campos opcionais podem ficar sem valor. Veja [campos e opções](docs/GUIDE.md#fields).
+O mesmo código autentica `documents.details`, o download original, thumbnails e páginas;
 expansões e artefatos renderizados com assinaturas continuam restritos à workspace.
 
 Assinatura embutida usa `embedded: true` em signatários Email/Whatsapp, origens cadastradas em `accounts` e
 `assignments.create_embed_session` no servidor. Exige recurso Embed e chave de API, sem OAuth de terceiros.
-Downloads de original exigem código do signatário; cópias certificadas usam links temporários autenticados.
+Para obter a cópia certificada com o token do link recebido, use
+`client.signer_documents.download_certified_copy(token)`. Acrescente `pades: true` para o PDF com assinatura
+qualificada quando disponível.
 
 ## Webhooks e artefatos
 
@@ -186,7 +191,7 @@ raise 'invalid webhook' unless verifier.verify_delivery(raw_body, request.header
 event = verifier.extract_event(raw_body)
 ```
 
-Deduplicate por `webhook-id`. O timestamp tem tolerância padrão de 300 segundos. Aplicações OAuth precisam guardar
+Elimine duplicatas por `webhook-id`. O timestamp tem tolerância padrão de 300 segundos. Aplicações OAuth precisam guardar
 o segredo da criação: a leitura exige chave de API; OAuth com `webhooks:write` pode rotacionar e guardar o novo
 segredo. `keep_previous: true` mantém ambos por 24 horas. Depois da certificação, use
 `documents.download`, `thumbnail`, `download_page`, `activities` e `verify` conforme o artefato.

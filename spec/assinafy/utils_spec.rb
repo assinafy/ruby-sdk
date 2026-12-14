@@ -116,7 +116,7 @@ RSpec.describe Assinafy::Utils do
     end
 
     it 'rejects malformed, impossible, out-of-range and too-soon deadlines' do
-      ['', 'not-a-date', '2099-02-30T12:00:00Z', '2099-02-30', '2106-02-07T06:28:16Z',
+      [false, 0.0, 'not-a-date', '2099-02-30T12:00:00Z', '2099-02-30', '2106-02-07T06:28:16Z',
        (Time.now + 1800).iso8601].each do |value|
         expect { described_class.require_expiration(value) }.to raise_error(Assinafy::ValidationError)
       end

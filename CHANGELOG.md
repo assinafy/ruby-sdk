@@ -2,6 +2,19 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.7.0] - 2026-12-14
+
+### Added
+
+- Submit checkbox, number and choice values in collect assignments. Optional items accept null or omitted values.
+- Configure choice fields with menu or radio display and reset their display with `nil`.
+- Use Unix seconds for template deadlines and expiration resets, including numeric strings.
+
+### Fixed
+
+- Reject duplicate assignment contacts, invalid field options and overlong tag names before sending requests.
+- Validate certified-copy download tokens for both PDF and PAdES links.
+
 ## [2.6.0] - 2026-12-12
 
 ### Added

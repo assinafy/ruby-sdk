@@ -46,6 +46,15 @@ module Assinafy
       string
     end
 
+    def require_tag_name(value)
+      name = require_string(value, 'Tag name')
+      if name.gsub(/[[:space:]]+/, ' ').strip.length > 64
+        raise ValidationError.new('Tag name must be at most 64 characters after whitespace normalization')
+      end
+
+      name
+    end
+
     def require_boolean(value, name)
       return value if [true, false].include?(value)
 

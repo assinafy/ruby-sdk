@@ -31,6 +31,14 @@ RSpec.describe Assinafy::Resources::TagResource do
       ).to have_been_made
     end
 
+    it 'limits tag names after trimming and collapsing whitespace' do
+      name = "  #{'x' * 62}    y  "
+      stub_request(:post, "#{base_url}/accounts/acc/tags").with(body: { name: name })
+                                                          .to_return(api_envelope({ id: 'tag' }))
+      expect(resource.create(name: name)).to eq('id' => 'tag')
+      expect { resource.create(name: 'x' * 65) }.to raise_error(Assinafy::ValidationError)
+    end
+
     it 'requires a tag name' do
       expect { resource.create(color: 'ff8800') }.to raise_error(Assinafy::ValidationError)
     end

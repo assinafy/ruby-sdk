@@ -43,6 +43,13 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
       end.to raise_error(Assinafy::ValidationError)
     end
 
+    it 'rejects repeated contacts regardless of case, trailing spaces or ID spelling' do
+      ['a', 'A', 'a '].each do |id|
+        expect { described_class.build_payload(signers: ['a', { signer_id: id }]) }
+          .to raise_error(Assinafy::ValidationError, /distinct/)
+      end
+    end
+
     it 'rejects a non-String message or a Unix deadline in the past' do
       expect do
         described_class.build_payload(signers: %w[s1], message: 123)
@@ -74,6 +81,8 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
     end
 
     it 'accepts the canonical copy receiver key and rejects unknown reminder cadences' do
+      expect { described_class.build_payload(signers: ['s1'], copy_receiver_ids: false) }
+        .to raise_error(Assinafy::ValidationError)
       body = described_class.build_payload(signers: ['s1'], copy_receiver_ids: ['cc1'], reminder: 'daily')
 
       expect(body).to include('copy_receiver_ids' => ['cc1'], 'reminder' => 'daily')
@@ -243,7 +252,7 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
     end
 
     it 'preserves Unix deadlines and explicit no-expiration values' do
-      [0, '', 4_294_967_295].each do |value|
+      [0, '', '0', '4000000000', 4_294_967_295].each do |value|
         expect(described_class.build_payload(signers: ['s'], expires_at: value)['expires_at']).to eq(value)
       end
       expect { described_class.build_payload(signers: ['s'], expires_at: 4_294_967_296) }
@@ -362,6 +371,15 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
   end
 
   describe '#reset_expiration' do
+    it 'passes Unix seconds and explicit clearing values through unchanged' do
+      resource = described_class.new(connection, 'acc')
+      [4_000_000_000, '4000000000', 0, '0', ''].each do |value|
+        stub_request(:put, "#{base_url}/documents/doc/assignments/asg/reset-expiration")
+          .with(body: { expires_at: value }.to_json).to_return(api_envelope({ id: 'asg' }))
+        expect(resource.reset_expiration('doc', 'asg', value)).to eq('id' => 'asg')
+      end
+    end
+
     it 'sends the new expiration timestamp in the body' do
       path = "#{base_url}/documents/doc/assignments/asg/reset-expiration"
       stub_request(:put, path).to_return(api_envelope({ 'id' => 'asg' }))
@@ -588,12 +606,26 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
       expect(a_request(:post, "#{base_url}/documents/doc/assignments/asg")).not_to have_been_made
     end
 
-    it 'requires all documented item fields and safe String IDs before making a request' do
+    it 'preserves checkbox, number, choice, null and omitted values for collect signing' do
+      resource = described_class.new(connection, 'acc')
+      items = [true, false, 0, 1.5, 'Annual', nil].map.with_index do |value, index|
+        { itemId: "item-#{index}", fieldId: "field-#{index}", pageId: 'page', value: value }
+      end
+      items << { itemId: 'optional', fieldId: 'optional', pageId: 'page' }
+      stub_request(:post, "#{base_url}/documents/doc/assignments/asg")
+        .with(query: { 'signer-access-code' => 'code' }, body: items.to_json) do |request|
+          without_workspace_auth?(request)
+        end.to_return(api_envelope({ id: 'asg' }))
+
+      expect(resource.sign('doc', 'asg', items, signer_access_code: 'code')).to eq('id' => 'asg')
+    end
+
+    it 'rejects missing IDs, unsafe IDs and values outside the JSON scalar types' do
       resource = described_class.new(connection, 'acc')
 
-      [{ item_id: 'item', field_id: 'field', page_id: 'page' },
-       { item_id: 'item', field_id: 'field', page_id: 'page', value: 123 },
-       { item_id: '../bad', field_id: 'field', page_id: 'page', value: 'Signed' }].each do |item|
+      valid = { item_id: 'item', field_id: 'field', page_id: 'page' }
+      invalid = [Float::NAN, Float::INFINITY, [], {}].map { |value| valid.merge(value: value) }
+      (invalid + [valid.except(:item_id), valid.merge(item_id: '../bad')]).each do |item|
         expect { resource.sign('doc', 'asg', [item], signer_access_code: 'code') }
           .to raise_error(Assinafy::ValidationError)
       end

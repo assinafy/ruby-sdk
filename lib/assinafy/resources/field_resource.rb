@@ -19,6 +19,9 @@ module Assinafy
       # @option payload [String]  :name        required — display label
       # @option payload [String, nil] :regex   optional validation regex (text fields); nil is sent as null
       # @option payload [Boolean] :is_required default `true`
+      # @option payload [Boolean] :is_active default `true`
+      # @option payload [Array<String>] :choices 2–20 distinct options for a choice field
+      # @option payload [String, nil] :display menu (default) or radio
       # @param account_id_override [String, nil]
       # @return [Hash] the created field definition (envelope `data` unwrapped)
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -46,11 +49,7 @@ module Assinafy
       #   # }
       def create(payload, account_id_override = nil)
         acc_id = account_id(account_id_override)
-        body   = nullable_body(require_payload(payload), %w[regex])
-        require_string(body['name'], 'Field name')
-        require_string(body['type'], 'Field type')
-        require_string(body['regex'], 'Field regex') if body.key?('regex') && !body['regex'].nil?
-        require_boolean(body['is_required'], 'is_required') if body.key?('is_required')
+        body   = field_payload(payload, creating: true)
 
         call('Failed to create field definition') do
           http_post("accounts/#{acc_id}/fields", body)
@@ -131,13 +130,16 @@ module Assinafy
         end
       end
 
-      # Update a field definition. The update endpoint accepts only `name`,
-      # `regex`, and `is_active` (unlike {#create}, it does not accept `type`
-      # or `is_required`).
+      # Update selected properties. Existing assignment items retain their original choices.
+      # A placed field cannot switch into or out of the checkbox or choice types.
       #
       # @param field_id            [String]
       # @param payload             [Hash]
       # @option payload [String]  :name      display label
+      # @option payload [String] :type field type from {#types}
+      # @option payload [Boolean] :is_required a required checkbox must be checked
+      # @option payload [Array<String>] :choices replacement options for future assignments
+      # @option payload [String, nil] :display radio or menu, nil resets to menu
       # @option payload [String, nil] :regex validation regex (text fields); nil clears it
       # @option payload [Boolean] :is_active enable/disable the field
       # @param account_id_override [String, nil]
@@ -168,10 +170,7 @@ module Assinafy
       def update(field_id, payload, account_id_override = nil)
         acc_id = account_id(account_id_override)
         fid    = require_id(field_id, 'Field ID')
-        body   = nullable_body(require_payload(payload), %w[regex])
-        require_string(body['name'], 'Field name') if body.key?('name')
-        require_string(body['regex'], 'Field regex') if body.key?('regex') && !body['regex'].nil?
-        require_boolean(body['is_active'], 'is_active') if body.key?('is_active')
+        body   = field_payload(payload, creating: false)
 
         call('Failed to update field definition') do
           http_put("accounts/#{acc_id}/fields/#{fid}", body)
@@ -310,6 +309,38 @@ module Assinafy
       end
 
       private
+
+      def field_payload(payload, creating:)
+        body = nullable_body(require_payload(payload), %w[regex display])
+        require_string(body['name'], 'Field name') if creating || body.key?('name')
+        require_string(body['type'], 'Field type') if creating || body.key?('type')
+        require_string(body['regex'], 'Field regex') unless body['regex'].nil?
+        %w[is_required is_active].each { |key| require_boolean(body[key], key) if body.key?(key) }
+        validate_choice_field!(body, creating) if body.fetch('type', 'choice') == 'choice'
+        body
+      end
+
+      def validate_choice_field!(body, creating)
+        require_one_of(body['display'], %w[menu radio], 'display') unless body['display'].nil?
+        return unless creating || body.key?('choices')
+
+        choices = body['choices']
+        unless choices.is_a?(Array) && choices.size.between?(2, 20) && choices.uniq == choices
+          raise ValidationError.new('choices must contain 2 to 20 distinct options')
+        end
+
+        choices.each do |choice|
+          require_string(choice, 'Choice', max_length: 100)
+          if choice != choice.strip || choice.match?(/[[:cntrl:]<>]|&(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);/i)
+            raise ValidationError.new('Choices must be plain text without surrounding whitespace')
+          end
+
+          # The certificate prints option labels in Windows-1252.
+          choice.encode('Windows-1252')
+        end
+      rescue EncodingError
+        raise ValidationError.new('Choices must be representable in Windows-1252')
+      end
 
       def field_access_code(signer_access_code)
         signer_access_code.equal?(WORKSPACE) ? nil : require_signer_access_code(signer_access_code)

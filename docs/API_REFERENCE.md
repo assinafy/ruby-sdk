@@ -1,7 +1,7 @@
 # Assinafy Ruby SDK API Reference
 
-> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-12 from
-> `https://api.assinafy.com.br/v1/docs/openapi.json` (123 paths, 162 operations, 67 schemas).
+> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-14 from
+> `https://api.assinafy.com.br/v1/docs/openapi.json` (124 paths, 163 operations, 68 schemas).
 > `scripts/check_api_contract.rb` validates contract compatibility weekly. The four Authentication operations
 > (login and password management) are intentionally not wrapped: integrations
 > authenticate with an API key or an OAuth client created in the Assinafy app.
@@ -58,7 +58,7 @@ Required parameters and object properties are marked with `*`.
 | POST | `/v1/documents/{documentId}/assignments/estimate-cost` | `AssignmentResource#estimate_cost` | Bearer token or `X-Api-Key` | path `documentId*`: string | required; `application/json` object { `method`: string (`"virtual"`, `"collect"`); `signers`: Array<object { `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> }>; `entries`: Array<object> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
 | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` | `AssignmentResource#resend_notification` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `is_sent`: boolean; `document_id`: string; `signer_id`: string } } |
 | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost` | `AssignmentResource#estimate_resend_cost` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`ResendCostEstimate`](#resendcostestimate) } |
-| PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/reset-expiration` | `AssignmentResource#reset_expiration` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string | required; `application/json` object { `expires_at*`: string or null (format: date-time) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
+| PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/reset-expiration` | `AssignmentResource#reset_expiration` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string | required; `application/json` object { `expires_at*`: string or integer or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
 | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification` | `AssignmentResource#identity_review` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`SignerIdentityReview`](#signeridentityreview) } |
 | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/images/{name}` | `AssignmentResource#identity_review_image` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string<br>path `name*`: string (`"document_front"`, `"document_back"`, `"document_pdf"`, `"face"`) | None | `200` `image/jpeg` string (format: binary); `image/png` string (format: binary); `application/pdf` string (format: binary) |
 | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/review` | `AssignmentResource#decide_identity_review` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | required; `application/json` object { `decision*`: string (`"Approved"`, `"Rejected"`); `note`: string or null (max length: 2000) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`SignerIdentityReview`](#signeridentityreview) } |
@@ -93,7 +93,7 @@ Required parameters and object properties are marked with `*`.
 | PUT | `/v1/accounts/{accountId}/embed-origins/{originId}` | `AccountResource#update_embed_origin` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `originId*`: string | required; `application/json` object { `origin*`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`EmbedOrigin`](#embedorigin) } |
 | DELETE | `/v1/accounts/{accountId}/embed-origins/{originId}` | `AccountResource#delete_embed_origin` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `originId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions` | `AssignmentResource#create_embed_session` | Bearer token or `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`EmbedSession`](#embedsession) } |
-| POST | `/v1/embed/sessions/{token}/exchange` | `AssignmentResource#exchange_embed_session` | Public | path `token*`: string | optional; `application/json` object { `parent_origin`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`EmbedSessionExchange`](#embedsessionexchange) } |
+| POST | `/v1/embed/sessions/{token}/exchange` | `AssignmentResource#exchange_embed_session` | Session token | path `token*`: string | optional; `application/json` object { `parent_origin`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`EmbedSessionExchange`](#embedsessionexchange) } |
 | GET | `/v1/accounts/{accountId}/envelopes` | `EnvelopeResource#list` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50)<br>query `search`: string<br>query `status`: string (`"open"`, `"closed"`) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentEnvelope`](#documentenvelope)> } |
 | POST | `/v1/accounts/{accountId}/envelopes` | `EnvelopeResource#create` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>header `Idempotency-Key`: string | required; `application/json` [`EnvelopeCreateRequest`](#envelopecreaterequest) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentEnvelope`](#documentenvelope) } |
 | POST | `/v1/accounts/{accountId}/envelopes/estimate-cost` | `EnvelopeResource#estimate_cost` | Bearer token or `X-Api-Key` | path `accountId*`: string | required; `application/json` [`EnvelopeCreateRequest`](#envelopecreaterequest) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
@@ -109,9 +109,9 @@ Required parameters and object properties are marked with `*`.
 | DELETE | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` | `EnvelopeResource#remove_document` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `envelopeId*`: string<br>path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentEnvelope`](#documentenvelope) } |
 | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/team` | `EnvelopeResource#set_team` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `envelopeId*`: string | required; `application/json` object { `team_id*`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentEnvelope`](#documentenvelope) } |
 | GET | `/v1/accounts/{accountId}/fields` | `FieldResource#list` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>query `include_inactive`: boolean<br>query `include_standard`: boolean | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Field`](#field)> } |
-| POST | `/v1/accounts/{accountId}/fields` | `FieldResource#create` | Bearer token or `X-Api-Key` | path `accountId*`: string | required; `application/json` object { `name*`: string; `type*`: string; `regex`: string or null; `is_required`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Field`](#field) } |
+| POST | `/v1/accounts/{accountId}/fields` | `FieldResource#create` | Bearer token or `X-Api-Key` | path `accountId*`: string | required; `application/json` object { `name*`: string; `type*`: string; `choices`: Array<string>; `display`: string or null (`"menu"`, `"radio"`); `regex`: string or null; `is_required`: boolean; `is_active`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Field`](#field) } |
 | GET | `/v1/accounts/{accountId}/fields/{fieldId}` | `FieldResource#get` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `fieldId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Field`](#field) } |
-| PUT | `/v1/accounts/{accountId}/fields/{fieldId}` | `FieldResource#update` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `fieldId*`: string | required; `application/json` object { `name`: string; `regex`: string or null; `is_active`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Field`](#field) } |
+| PUT | `/v1/accounts/{accountId}/fields/{fieldId}` | `FieldResource#update` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `fieldId*`: string | required; `application/json` object { `name`: string; `type`: string; `is_required`: boolean; `choices`: Array<string>; `display`: string or null (`"menu"`, `"radio"`); `regex`: string or null; `is_active`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Field`](#field) } |
 | DELETE | `/v1/accounts/{accountId}/fields/{fieldId}` | `FieldResource#delete` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `fieldId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | POST | `/v1/accounts/{accountId}/fields/{fieldId}/validate` | `FieldResource#validate` | Bearer token or `X-Api-Key` or signer access code | path `accountId*`: string<br>path `fieldId*`: string | required; `application/json` object { `value*`: any } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`FieldValidation`](#fieldvalidation) } |
 | POST | `/v1/accounts/{accountId}/fields/validate-multiple` | `FieldResource#validate_multiple` | Bearer token or `X-Api-Key` or signer access code | path `accountId*`: string | required; `application/json` Array<object { `field_id*`: string; `value*`: any }> | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`FieldValidationResult`](#fieldvalidationresult)> } |
@@ -123,7 +123,7 @@ Required parameters and object properties are marked with `*`.
 | PUT | `/v1/users/self/notification-preferences` | `UserResource#update_notification_preferences` | Bearer token or `X-Api-Key` | None | required; `application/json` [`NotificationPreferences`](#notificationpreferences) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`NotificationPreferences`](#notificationpreferences) } |
 | POST | `/v1/oauth/token` | `OAuthResource#token` | Public | None | required; `application/x-www-form-urlencoded` [`OAuthTokenRequest`](#oauthtokenrequest); `application/json` [`OAuthTokenRequest`](#oauthtokenrequest) | `200` `application/json` object { `access_token`: string; `issued_token_type`: string; `token_type`: string; `expires_in`: integer; `refresh_token`: string or null; `scope`: string; `id_token`: string or null } |
 | POST | `/v1/oauth/revoke` | `OAuthResource#revoke` | Public | None | required; `application/x-www-form-urlencoded` [`OAuthRevokeRequest`](#oauthrevokerequest); `application/json` [`OAuthRevokeRequest`](#oauthrevokerequest) | `200` no body |
-| GET | `/v1/oauth/userinfo` | `OAuthResource#userinfo` | Bearer token or `X-Api-Key` | None | None | `200` `application/json` object { `sub`: string; `name`: string or null; `email`: string or null (format: email); `email_verified`: boolean or null } |
+| GET | `/v1/oauth/userinfo` | `OAuthResource#userinfo` | OAuth bearer token (`openid`) | None | None | `200` `application/json` object { `sub`: string; `name`: string or null; `email`: string or null (format: email); `email_verified`: boolean or null } |
 | GET | `/v1/documents/{documentId}/thumbnail` | `DocumentResource#thumbnail` | Bearer token or `X-Api-Key` or signer access code | path `documentId*`: string<br>query `artifact`: string | None | `200` `image/*` string (format: binary) |
 | GET | `/v1/documents/{documentId}/pages/{pageId}/download` | `DocumentResource#download_page` | Bearer token or `X-Api-Key` or signer access code | path `documentId*`: string<br>path `pageId*`: string<br>query `artifact`: string | None | `200` `image/*` string (format: binary) |
 | GET | `/v1/public/documents/{documentId}` | `DocumentResource#public_info` | Public | path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
@@ -147,7 +147,7 @@ Required parameters and object properties are marked with `*`.
 | POST | `/v1/signers/identity-verification` | `SignerResource#start_identity_verification` | signer access code | None | required; `application/json` object { `consent*`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `id`: string; `url`: string; `expires_at`: string or null (format: date-time) } } |
 | GET | `/v1/signers/{signerId}/document` | `SignerDocumentResource#current` | signer access code | path `signerId*`: string<br>query `expand`: Array<string (`"envelope"`)> | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`SigningDocument`](#signingdocument) } |
 | GET | `/v1/sign` | `AssignmentResource#signer_document` | signer access code | query `has_accepted_terms`: boolean<br>query `expand`: Array<string (`"envelope"`)><br>query `document_id`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`SigningDocument`](#signingdocument) } |
-| POST | `/v1/documents/{documentId}/assignments/{assignmentId}` | `AssignmentResource#sign` | signer access code | path `documentId*`: string<br>path `assignmentId*`: string | required; `application/json` Array<object { `itemId*`: string; `fieldId*`: string; `pageId*`: string; `value*`: string }> | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object } |
+| POST | `/v1/documents/{documentId}/assignments/{assignmentId}` | `AssignmentResource#sign` | signer access code | path `documentId*`: string<br>path `assignmentId*`: string | required; `application/json` Array<object { `itemId*`: string; `fieldId*`: string; `pageId*`: string; `value`: string or null or number or boolean }> | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object } |
 | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/reject` | `AssignmentResource#decline` | signer access code | path `documentId*`: string<br>path `assignmentId*`: string | required; `application/json` object { `decline_reason*`: string (max length: 2000) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | PUT | `/v1/signers/documents/sign-multiple` | `SignerDocumentResource#sign_multiple` | signer access code | None | required; `application/json` object { `document_ids*`: Array<string> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | PUT | `/v1/signers/documents/decline-multiple` | `SignerDocumentResource#decline_multiple` | signer access code | None | required; `application/json` object { `document_ids*`: Array<string>; `decline_reason*`: string (max length: 2000) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
@@ -162,8 +162,9 @@ Required parameters and object properties are marked with `*`.
 | GET | `/v1/signers/{signerId}/documents/search` | `SignerDocumentResource#search` | signer access code or Bearer token or `X-Api-Key` | path `signerId*`: string<br>query `envelope_id`: string<br>query `search`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document)> } |
 | GET | `/v1/signers/{signerId}/documents/{documentId}/download/{artifactName}` | `SignerDocumentResource#download` | signer access code | path `signerId*`: string<br>path `documentId*`: string<br>path `artifactName*`: string (`"original"`) | None | `200` `application/pdf` string (format: binary) |
 | POST | `/v1/sign/certified-copy` | `SignerDocumentResource#send_certified_copy` | signer access code | None | optional; `application/json` object { `document_id`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `available`: boolean; `notification_method`: string (`"Email"`, `"Whatsapp"`); `resends_left`: integer or null; `sent_to`: string } } |
-| GET | `/v1/signers/downloads/{token}` | `SignerDocumentResource#download_certified_copy` | Public | path `token*`: string | None | `200` `application/pdf` string (format: binary) |
-| POST | `/v1/signers/downloads/{token}/resend` | `SignerDocumentResource#resend_certified_copy` | Public | path `token*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `available`: boolean; `notification_method`: string (`"Email"`, `"Whatsapp"`); `resends_left`: integer or null; `sent_to`: string } } |
+| GET | `/v1/signers/downloads/{token}` | `SignerDocumentResource#download_certified_copy` | Download token | path `token*`: string (pattern: `^[a-f0-9]{64}$`) | None | `200` `application/pdf` string (format: binary) |
+| GET | `/v1/signers/downloads/{token}/pades` | `SignerDocumentResource#download_certified_copy` | Download token | path `token*`: string (pattern: `^[a-f0-9]{64}$`) | None | `200` `application/pdf` string (format: binary) |
+| POST | `/v1/signers/downloads/{token}/resend` | `SignerDocumentResource#resend_certified_copy` | Download token | path `token*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `available`: boolean; `notification_method`: string (`"Email"`, `"Whatsapp"`); `resends_left`: integer or null; `sent_to`: string } } |
 | GET | `/v1/accounts/{accountId}/stats` | `AccountResource#stats` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>query `granularity`: string (`"monthly"`, `"daily"`)<br>query `month`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentStatsRow`](#documentstatsrow)> } |
 | GET | `/v1/users/self/stats` | `UserResource#stats` | Bearer token or `X-Api-Key` | query `granularity`: string (`"monthly"`, `"daily"`)<br>query `month`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentStatsRow`](#documentstatsrow)> } |
 | GET | `/v1/accounts/{accountId}/tags` | `TagResource#list` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>query `search`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
@@ -180,7 +181,7 @@ Required parameters and object properties are marked with `*`.
 | GET | `/v1/accounts/{accountId}/members/{userId}/credentials` | `AccountResource#member_credentials` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `userId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`TeamCredentialReach`](#teamcredentialreach) } |
 | PUT | `/v1/accounts/{accountId}/members/{userId}/credentials` | `AccountResource#update_member_credentials` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `userId*`: string | required; `application/json` object { `api_key`: boolean; `oauth_grants`: object; additional values: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`TeamCredentialReach`](#teamcredentialreach) } |
 | GET | `/v1/accounts/{accountId}/templates` | `TemplateResource#list` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>query `search`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Template`](#template)> } |
-| POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | `DocumentResource#create_from_template` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `templateId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `signers*`: Array<object { `role_id*`: string; `id`: string; `email`: string; `name`: string; `whatsapp_phone_number`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string>; `embedded`: boolean; `step`: integer }>; `editor_fields`: Array<object { `field_id*`: string; `value*`: string }>; `name`: string; `message`: string; `expires_at`: string (format: date-time); `tags`: Array<string>; `team_id`: string or null; `max_total_credits`: number } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
+| POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | `DocumentResource#create_from_template` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `templateId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `signers*`: Array<object { `role_id*`: string; `id`: string; `email`: string; `name`: string; `whatsapp_phone_number`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string>; `embedded`: boolean; `step`: integer }>; `editor_fields`: Array<object { `field_id*`: string; `value*`: string }>; `name`: string; `message`: string; `expires_at`: string or integer or null; `tags`: Array<string>; `team_id`: string or null; `max_total_credits`: number } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
 | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | `DocumentResource#estimate_cost_from_template` | Bearer token or `X-Api-Key` | path `accountId*`: string<br>path `templateId*`: string | required; `application/json` object { `signers*`: Array<object { `role_id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string> }> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
 | GET | `/v1/users/self` | `UserResource#me` | Bearer token or `X-Api-Key` | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`AuthUser`](#authuser) } |
 | GET | `/v1/accounts/{accountId}/webhooks/subscriptions` | `WebhookResource#get` | Bearer token or `X-Api-Key` | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookSubscription`](#webhooksubscription) } |
@@ -274,14 +275,15 @@ it from the client default or the per-call override.
 ### Assignment fields
 
 Virtual assignments require a nonempty signer list. Collect uses the signer IDs of the placed fields.
-Each listed signer must be distinct and own at least one field. With steps, scheduled sends and envelope
+Contact IDs must be distinct even after ignoring case and trailing spaces. Each listed collect signer must own a field. With steps, scheduled sends and envelope
 documents, provide all the signers. The SDK includes one pricing entry per inferred signer for collect
 estimates. Assignment pricing strips signer IDs, steps and embedding options. Template pricing keeps
 `role_id`, `verification_method` and `notification_methods` only.
 
 A deadline must be at least one hour ahead and no later than `2106-02-07T06:28:15Z`. ISO 8601 timestamps
-without an offset use UTC. A date alone means 23:59 UTC. Assignment creation accepts Unix seconds and
-treats zero, the empty string and null as no deadline. Reset with explicit `nil` to clear the deadline.
+without an offset use UTC. A date alone means 23:59 UTC. Assignment creation, template generation and resets
+also accept Unix seconds as integers or numeric strings. Zero, empty text and null mean no deadline.
+Pass an explicit `nil` to clear a deadline on reset.
 
 `message` must be a string. `copy_receiver_ids` must be an array of non-empty signer IDs. `reminder`
 accepts `daily` or `weekly`. The Ruby `copy_receivers:` option is translated to `copy_receiver_ids` on the wire.
@@ -327,8 +329,10 @@ Any existing assignment causes `409 DocumentAssigned` without cancellation. A sc
 to run does not count as an assignment. Deleting its document makes that future send fail.
 
 `DocumentResource#list` accepts `tags` as a comma-separated String or an Array of tag IDs, which the SDK joins
-with commas; matching documents carry every listed tag. `DocumentResource#replace_tags` and `#append_tags` accept
-arrays of tag IDs. Use a tag ID with `DocumentResource#detach_tag`.
+with commas. Matching documents carry every listed tag. Use names for `DocumentResource#replace_tags`
+and `#append_tags`. Unknown names can create new tags, including when a string looks like an ID.
+Use the returned tag ID with `DocumentResource#detach_tag`. Tag names are limited to 64 characters
+after whitespace normalization.
 
 ### Contract tracking
 
@@ -497,9 +501,9 @@ an iframe within five minutes. `exchange_embed_session` is normally called by As
 is consumed even on a `409`. It sends no workspace credentials and is never retried by the SDK.
 
 `signer_documents.download` requires `signer_access_code:` and defaults to `original`; the published route serves
-only the original while the code is active. Explicit historical artifact arguments remain accepted by the SDK,
-with the API deciding availability. Use `send_certified_copy` to send a fresh link to the signing contact,
+only the original while the code is active. Use `send_certified_copy` to send a fresh link to the signing contact,
 `download_certified_copy` for PDF bytes (optional `pades: true`), and `resend_certified_copy` for an expired link.
+The download token is 64 lowercase hexadecimal characters. Missing PAdES files raise `ApiError` with status 404.
 No workspace credentials are sent. Download links last seven days initially and 30 minutes when resent;
 expired-link `302` responses raise `ApiError` and are not followed. The signing code closes 30 minutes after the
 signer finishes all their documents. Signing summary/branding and certified-copy delivery remain available;
@@ -535,7 +539,7 @@ returns pagination metadata. Envelope activities are always paginated.
 `envelopes.schedule(payload, send_at:)`. Both reuse the corresponding creation payload validators and return
 `ScheduledSend` without sending or charging now. `send_at` is ISO 8601 (no offset means UTC) or Unix seconds,
 from one hour to 90 days ahead; every explicit document deadline must be at least two hours after it.
-A document can have only one pending/processing send. The worker runs about every five minutes and applies
+Scheduling requires an active paid plan or contract. A document can have only one pending/processing send. The worker runs about every five minutes and applies
 the original member's permissions, balance, plan and credit ceiling at delivery time. Failure leaves a `failed`
 record and emails that member, or active owners if the member left. Scheduling does not reserve balances or
 prevent immediate assignment creation, and does not support an idempotency key.
@@ -574,7 +578,8 @@ deadline notice enabled.
 
 Use `assignments.sign(document_id, assignment_id, [], signer_access_code:)` for virtual assignments after
 terms, contact confirmation and OTP verification. For collect assignments, store both `signature` and
-`initial` images (PNG or JPEG) first, even if no initial field is placed. Supply the required item values; omitted
+`initial` images (PNG or JPEG) first, even if no initial field is placed. Supply the required item values. Use booleans for checkboxes, exact option text for choices, and text or numbers
+for numeric fields. A required checkbox must be true. Optional values can be absent or null. Omitted
 read-only dates are filled by the server, optional fields may remain empty, and an omitted required field
 fails. Image fields use stored images and `signatureDate` uses the server's signing timestamp. The SDK passes
 empty String values through; the API still rejects them for required fields, including signature fields.
@@ -642,7 +647,7 @@ The schema catalog below describes the published response objects and their nest
 
 ## Schema catalog
 
-All 67 published schemas are listed below. `*` marks required properties. Nested fields are listed with dot notation; links identify reusable schemas. Examples use placeholder contacts.
+All 68 published schemas are listed below. `*` marks required properties. Nested fields are listed with dot notation; links identify reusable schemas. Examples use placeholder contacts.
 
 ### Account
 
@@ -660,11 +665,12 @@ A workspace account (organization).
 | `is_delete_allowed` | boolean |  Example: `true`. |
 | `limits` | object { `webhook_endpoints`: integer } | Limits of the workspace's current plan. Returned only by `GET /v1/accounts/{accountId}`, not in account lists. More keys may be added. |
 | `limits.webhook_endpoints` | integer | How many webhook endpoints the workspace can have: `1`, or `3` with the Multiple Webhooks feature. Creating one past the limit returns `403`. Example: `1`. |
-| `signing_features` | object { `DigitalCertificate*`: boolean; `VerificationIdDocumentFaceMatchBasic*`: boolean; `WhatsappNotification*`: boolean; `Embed*`: boolean } | Only with `?expand=signing_features` on `GET /v1/accounts/{accountId}`: which signing features the workspace's subscription includes now (its plan's and any granted to it), so a client offers only the identity checks and notices it can use. `DigitalCertificate` and `VerificationIdDocumentFaceMatchBasic` gate the `DigitalCertificate` and `IdDocumentFaceMatchBasic` verification methods, `WhatsappNotification` the `Whatsapp` notification method (and so the `Whatsapp` verification method). `false` means creating an assignment, or a document from a template, with that method (or estimating its cost) answers `403`. `Embed` gates embedded signing: with `false`, the embed origins endpoints, `"embedded": true` on a signer and minting an embed session answer `403` with code `PlanRestricted`. `true` is not a promise: credits, the assignment's own rules (a `DigitalCertificate` signer needs a `virtual` assignment) and a change of plan still apply. Requires the `account:read` OAuth scope. |
+| `signing_features` | object { `DigitalCertificate*`: boolean; `VerificationIdDocumentFaceMatchBasic*`: boolean; `WhatsappNotification*`: boolean; `Embed*`: boolean; `Teams*`: boolean } | Only with `?expand=signing_features` on `GET /v1/accounts/{accountId}`: which signing features the workspace's subscription includes now (its plan's and any granted to it), so a client offers only the identity checks, notices, embedded signing and teams it can use. `DigitalCertificate` and `VerificationIdDocumentFaceMatchBasic` gate the `DigitalCertificate` and `IdDocumentFaceMatchBasic` verification methods, `WhatsappNotification` the `Whatsapp` notification method (and so the `Whatsapp` verification method). `false` means creating an assignment, or a document from a template, with that method (or estimating its cost) answers `403`. `Embed` gates embedded signing: with `false`, the embed origins endpoints, `"embedded": true` on a signer and minting an embed session answer `403` with code `PlanRestricted`. `true` is not a promise: credits, the assignment's own rules (a `DigitalCertificate` signer needs a `virtual` assignment) and a change of plan still apply. Requires the `account:read` OAuth scope. |
 | `signing_features.DigitalCertificate` * | boolean | Signing with the signer's own ICP-Brasil certificate. Example: `true`. |
 | `signing_features.VerificationIdDocumentFaceMatchBasic` * | boolean | Identity check by ID document and face match. Example: `false`. |
 | `signing_features.WhatsappNotification` * | boolean | Sending signature requests by WhatsApp. Example: `true`. |
 | `signing_features.Embed` * | boolean | Embedded signing: the signing screen inside your own app (see **Embedded Signing Guide**). Example: `false`. |
+| `signing_features.Teams` * | boolean | Teams (see **Teams**): without it, creating or changing a team, adding members and filing under one answer `403` with code `PlanRestricted`. Example: `false`. |
 | `created_at` | string (format: date-time) |  Example: `"2026-06-03T03:54:16Z"`. |
 
 ### AccountIdentity
@@ -673,11 +679,12 @@ The person or company behind a workspace: CPF or CNPJ, legal name, address and c
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `id` | string | Identity ID. Example: `"c1a"`. |
-| `taxpayer_id` | string | CPF (11 digits) or CNPJ (14 chars, may be alphanumeric). Example: `"00000000000"`. |
-| `name` | string |  Example: `"Clínica Sorriso"`. |
-| `phone_number` | string |  Example: `"00000000000"`. |
-| `email` | string (format: email) |  Example: `"contact@example.com"`. |
+| `resource` | string |  |
+| `id` | string or null | Identity ID. `null`, as every identity field, until an identity is saved. Example: `"c1a"`. |
+| `taxpayer_id` | string or null | CPF (11 digits) or CNPJ (14 chars, may be alphanumeric). Example: `"00000000000"`. |
+| `name` | string or null |  Example: `"Clínica Sorriso"`. |
+| `phone_number` | string or null |  Example: `"00000000000"`. |
+| `email` | string or null (format: email) |  Example: `"contact@example.com"`. |
 | `municipal_inscription` | string or null |  Example: `"123456"`. |
 | `state_inscription` | string or null |  Example: `"ISENTO"`. |
 | `company` | string or null |  Example: `"Clínica Sorriso LTDA"`. |
@@ -691,13 +698,13 @@ The address of the person or company behind a workspace.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `line1` | string |  Example: `"Av. Paulista"`. |
+| `line1` | string or null |  Example: `"Av. Paulista"`. |
 | `line2` | string or null |  Example: `"Sala 201"`. |
-| `house_number` | string |  Example: `"150"`. |
-| `neighborhood` | string |  Example: `"Centro"`. |
+| `house_number` | string or null |  Example: `"150"`. |
+| `neighborhood` | string or null |  Example: `"Centro"`. |
 | `city` | string or null |  Example: `"São Paulo"`. |
 | `state` | string or null |  Example: `"SP"`. |
-| `postal_code` | string |  Example: `"01310000"`. |
+| `postal_code` | string or null |  Example: `"01310000"`. |
 
 ### AccountTheme
 
@@ -746,8 +753,6 @@ A request for signers to sign a document.
 
 ### AssignmentItem
 
-
-
 | Property | Type | Description |
 | --- | --- | --- |
 | `id` | string |  |
@@ -782,8 +787,6 @@ A signer within an assignment: the base Signer plus per-assignment verification/
 
 ### AssignmentSummary
 
-
-
 | Property | Type | Description |
 | --- | --- | --- |
 | `signer_count` | integer |  |
@@ -792,12 +795,14 @@ A signer within an assignment: the base Signer plus per-assignment verification/
 
 ### AuthAccount
 
-
-
 | Property | Type | Description |
 | --- | --- | --- |
+| `resource` | string |  Example: `"account"`. |
 | `id` | string |  Example: `"id-example"`. |
 | `name` | string |  Example: `"JS"`. |
+| `primary_color` | string or null |  |
+| `secondary_color` | string or null |  |
+| `notification_sender_type` | string (`"User"`, `"Account"`) |  Example: `"User"`. |
 | `roles` | Array<string> |  Example: `["owner"]`. |
 | `is_delete_allowed` | boolean |  Example: `true`. |
 | `created_at` | string (format: date-time) |  Example: `"2023-03-03T11:51:34Z"`. |
@@ -808,13 +813,11 @@ A JWT access token plus the authenticated user and the accounts they belong to.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `access_token` | string |  Example: `"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."`. |
-| `user` | [`AuthUser`](#authuser) |  |
-| `accounts` | Array<[`AuthAccount`](#authaccount)> |  |
+| `access_token` * | string |  Example: `"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."`. |
+| `user` * | [`AuthUser`](#authuser) |  |
+| `accounts` * | Array<[`AuthAccount`](#authaccount)> |  |
 
 ### AuthUser
-
-
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -826,6 +829,8 @@ A JWT access token plus the authenticated user and the accounts they belong to.
 | `is_email_verified` | boolean |  Example: `false`. |
 | `has_accepted_terms` | boolean |  Example: `true`. |
 | `language` | string or null (`"pt-BR"`, `"en"`) | The language the user chose for messages, e-mails and app push alerts. `null` until they choose one: each request is then answered in the language of its `Accept-Language` header (see **Language** in the introduction). Example: `"en"`. |
+| `is_password_set` | boolean |  Example: `true`. |
+| `is_mfa_enabled` | boolean |  Example: `false`. |
 | `created_at` | string (format: date-time) |  Example: `"2023-03-03T11:51:34Z"`. |
 | `to_be_deleted_at` | string or null (format: date-time) |  Example: `null`. |
 
@@ -859,8 +864,6 @@ Cost breakdown for an assignment plus current account balances. `credits` is the
 
 ### CostEstimateBreakdownItem
 
-
-
 | Property | Type | Description |
 | --- | --- | --- |
 | `code` | string |  Example: `"NotificationWhatsapp"`. |
@@ -893,7 +896,7 @@ A document and its current lifecycle state.
 | `id` | string |  Example: `"id-example"`. |
 | `account_id` | string |  Example: `"account-id-example"`. |
 | `template_id` | string or null |  Example: `null`. |
-| `team_id` | string or null | The team the document is filed under; `null` when everyone in the workspace sees it. Example: `null`. |
+| `team_id` | string or null | The team the document is filed under; `null` when everyone in the workspace sees it. Left out for a signer's access code. Example: `null`. |
 | `name` | string |  Example: `"document.pdf"`. |
 | `status` | string | Status code — see GET /v1/documents/statuses. Example: `"metadata_ready"`. |
 | `artifacts` | object | Artifact download URLs keyed by name. Always `original`, plus `thumbnail` once one exists. A certificated document also carries `certificated`, `certificate-page` and `bundle`, and `pades` when it was signed with a digital certificate — the PAdES version holds the signers' ICP-Brasil signatures, which certification flattens out of the certificated PDF. Example: `{"original":"https://api.assinafy.com.br/v1/documents/doc1/download/original"}`. |
@@ -1033,12 +1036,10 @@ Documents sent together to the same signers. Each document keeps its own assignm
 | `documents[].signers[].completed` * | boolean | Whether they have signed this document. Example: `false`. |
 | `documents[].signers[].signed_at` * | string or null (format: date-time) | When they signed this document; `null` until they do. Example: `"2026-11-06T14:30:00Z"`. |
 | `counts` * | object or null; additional values: integer | How many of its documents are in each status (status code => count); only the statuses present. An envelope has no status of its own. `null` once it lists no document: every one deleted or taken out. Example: `{"certificated":1,"pending_signature":2}`. |
-| `signing_urls` * | Array<[`SigningUrl`](#signingurl)> | One entry per signer, as on an assignment (`SigningUrl`): the link of the document their invitation is sent from while it waits for them, else of their first document that still does (the e-mail page asks that document for the invitation again; any of their links opens the whole envelope). Left out for a read-only member. |
+| `signing_urls` | Array<[`SigningUrl`](#signingurl)> | One entry per signer, as on an assignment (`SigningUrl`): the link of the document their invitation is sent from while it waits for them, else of their first document that still does (the e-mail page asks that document for the invitation again; any of their links opens the whole envelope). Left out for a read-only member. |
 | `created_at` * | string (format: date-time) |  Example: `"2026-11-04T12:00:00Z"`. |
 
 ### DocumentPage
-
-
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -1068,8 +1069,6 @@ One period of the document-funnel KPI series. `period` is `YYYY-MM` (monthly) or
 | `documents_certified` | integer |  Example: `30`. |
 
 ### DocumentStatus
-
-
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -1196,9 +1195,9 @@ Standard error wrapper. `status` mirrors the HTTP status code.
 | `status` | integer |  Example: `400`. |
 | `message` | string | Human-readable error message. Example: `"Bad request."`. |
 | `data` | object or null |  Example: `null`. |
-| `code` | string | On the refusals a client can act on: see Reading a refusal. Other refusals have only `message`. Example: `"PlanRestricted"`. |
-| `errors` | Array<object { `field*`: string or null; `code*`: string; `message*`: string }> | On a `400` about a field (a model's validation, a missing or an unknown field): one entry per field in error; `message` stays the first entry's. Other `400`s have only `message`. See Reading a refusal. |
-| `errors[].field` * | string or null | The field as sent, a dot for a nested one (`address.line1`); `null` when the request as a whole is refused. Example: `"full_name"`. |
+| `code` | string | On the refusals a client can act on: see Reading a refusal, and the route's own description. Example: `"PlanRestricted"`. |
+| `errors` | Array<object { `field*`: string or null; `code*`: string; `message*`: string }> | On a `400` about a field (a model's validation, a missing or an unknown field): one entry per field in error, or one with `field` `null` about the request as a whole; `message` stays the first entry's. See Reading a refusal. |
+| `errors[].field` * | string or null | The field as sent, a dot for a nested one (`address.line1`) and brackets for an item of a list (`user_ids[0]`); `null` when the request as a whole is refused. Example: `"full_name"`. |
 | `errors[].code` * | string | `Required`, `UnknownField` or `Invalid`; the contract endpoints have codes of their own. Example: `"Required"`. |
 | `errors[].message` * | string | In the platform's language. Example: `"Full Name cannot be blank."`. |
 
@@ -1218,10 +1217,12 @@ A reusable field definition.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `resource` | string |  Example: `"field"`. |
+| `resource` | string | Always `field_definition` in single-resource responses; list items carry none. Example: `"field_definition"`. |
 | `id` | string |  Example: `"id-example"`. |
 | `name` | string |  Example: `"Signature"`. |
-| `type` | string |  Example: `"signature"`. |
+| `type` | string | One of the types `GET /v1/field-types` lists, or a built-in one. A `checkbox` takes `true` (ticked) or `false`; a `choice` takes one of its `choices`, exactly. A required `checkbox` must be `true`. Example: `"signature"`. |
+| `choices` | Array<string> | A pick-one field's options (type `choice`): 2 to 20 different plain texts of up to 100 characters: no line break or other control character, `<`, `>` or HTML entity (`&amp;`), no space at either end, and only characters Windows-1252 has (the certificate prints them in it). Only a `choice` definition has them. On an assignment's item, the choices offered when the assignment was created: editing the definition changes them for later assignments only. Example: `["Mensal","Anual"]`. |
+| `display` | string (`"menu"`, `"radio"`) | How a pick-one (type `choice`) is shown on the signing page: `menu`, a dropdown, or `radio`, one button per choice. Only a `choice` definition has it; on an assignment's item it is the definition's as it is now. The certificate prints the chosen text either way. Example: `"menu"`. |
 | `regex` | string or null |  |
 | `is_pre_defined` | boolean |  |
 | `is_active` | boolean | Whether the field is offered for new placements: the field list leaves an inactive one out unless `include_inactive` is set. Documents and templates already using an inactive field keep working: its values are still validated and signed. |
@@ -1259,6 +1260,16 @@ A per-field result from a multi-field validation.
 | `type` | string |  Example: `"cpf"`. |
 | `success` | boolean |  Example: `false`. |
 | `error_message` | string |  Example: `"Invalid CPF."`. |
+
+### MfaChallenge
+
+The user has two-factor authentication on: no access token yet. The login completes with `mfa_token` and a code from a second factor.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `mfa_required` * | boolean | Always `true`. |
+| `mfa_token` * | string | Single-use; expires 5 minutes after the login. |
+| `methods` * | Array<string> | The second factors the user set up: `Totp`, an authenticator app. |
 
 ### NotificationHistoryEntry
 
@@ -1420,8 +1431,6 @@ A signing party belonging to a workspace account.
 
 ### SignerIdentityReview
 
-
-
 | Property | Type | Description |
 | --- | --- | --- |
 | `id` | string |  Example: `"id-example"`. |
@@ -1486,7 +1495,7 @@ The document as its signer reads it with the access code: the document with `cur
 | `id` * | string |  Example: `"id-example"`. |
 | `account_id` | string |  Example: `"account-id-example"`. |
 | `template_id` | string or null |  Example: `null`. |
-| `team_id` | string or null | The team the document is filed under; `null` when everyone in the workspace sees it. Example: `null`. |
+| `team_id` | string or null | The team the document is filed under; `null` when everyone in the workspace sees it. Left out for a signer's access code. Example: `null`. |
 | `name` * | string |  Example: `"document.pdf"`. |
 | `status` * | string | Status code — see GET /v1/documents/statuses. Example: `"metadata_ready"`. |
 | `artifacts` | object | Artifact download URLs keyed by name. Always `original`, plus `thumbnail` once one exists. A certificated document also carries `certificated`, `certificate-page` and `bundle`, and `pades` when it was signed with a digital certificate — the PAdES version holds the signers' ICP-Brasil signatures, which certification flattens out of the certificated PDF. Example: `{"original":"https://api.assinafy.com.br/v1/documents/doc1/download/original"}`. |
@@ -1549,6 +1558,10 @@ A workspace-scoped label. Names are unique per workspace (case-insensitive).
 | `color` | string or null | 6-char hex without leading #. Example: `"ff8800"`. |
 | `created_at` | string (format: date-time) |  Example: `"2026-05-14T12:00:00Z"`. |
 | `updated_at` | string (format: date-time) |  Example: `"2026-05-14T12:00:00Z"`. |
+| `in_use` | boolean | Only when `expand` asks for it, on any tag route: whether a document or template carries the tag, or a template gives it to the documents it creates. In a workspace with teams, asking for it answers `403` to a member who does not see every team. |
+| `documents_count` | integer | Only when `expand` asks for it, on any tag route: how many documents carry the tag. In a workspace with teams, asking for it answers `403` to a member who does not see every team. |
+| `templates_count` | integer | Only when `expand` asks for it: how many templates carry the tag. |
+| `default_for_templates_count` | integer | Only when `expand` asks for it: how many templates give the tag to the documents they create. |
 
 ### Team
 
@@ -1556,6 +1569,7 @@ A team of a workspace, for workspaces whose plan includes Teams (others answer c
 
 | Property | Type | Description |
 | --- | --- | --- |
+| `resource` | string | Present in single-resource responses. Example: `"team"`. |
 | `id` | string |  Example: `"id-example"`. |
 | `name` | string |  Example: `"Legal"`. |
 | `visibility` | string (`"team"`, `"sender"`) |  Example: `"team"`. |
@@ -1601,8 +1615,6 @@ A reusable document template.
 
 ### TemplateFieldPlacement
 
-
-
 | Property | Type | Description |
 | --- | --- | --- |
 | `id` | string |  |
@@ -1615,8 +1627,6 @@ A reusable document template.
 
 ### TemplatePage
 
-
-
 | Property | Type | Description |
 | --- | --- | --- |
 | `id` | string |  |
@@ -1627,8 +1637,6 @@ A reusable document template.
 | `fields` | Array<[`TemplateFieldPlacement`](#templatefieldplacement)> |  |
 
 ### TemplateRole
-
-
 
 | Property | Type | Description |
 | --- | --- | --- |

@@ -618,6 +618,8 @@ module Assinafy
       #   or a full payload Hash. When a Hash is passed, `options` is merged into it.
       # @param options              [Hash] additional body fields (`name`, `message`,
       #   `editor_fields`, `expires_at`, `max_total_credits`, ...)
+      # @option options [Array<String>] :tags tag names to merge with the template defaults
+      # @option options [String, Integer, nil] :expires_at ISO 8601 date/time or Unix seconds
       # @option options [String] :team_id file the generated document under this team
       # @option options [String] :idempotency_key sent as Idempotency-Key, never in the JSON body;
       #   also accepted in a full payload Hash, with options taking precedence
@@ -666,6 +668,7 @@ module Assinafy
         options = require_payload(options, 'Template document options').transform_keys(&:to_s)
         body    = template_body(signers_or_payload, options, require_signer_id: true)
         require_id(body['team_id'], 'Team ID') if body.key?('team_id')
+        tag_names(body['tags'], allow_empty: true) if body.key?('tags')
         headers = idempotency_headers(body.delete('idempotency_key'))
 
         @logger.info("Creating document from template #{tmpl_id} for account #{acc_id}")
@@ -864,7 +867,7 @@ module Assinafy
       # all tags from the document.
       #
       # @param document_id [String]
-      # @param tags [Array<String>] tag IDs per OpenAPI; the deployed API also accepts existing names
+      # @param tags [Array<String>] tag names, sent as given. Unknown names can create new tags.
       # @param account_id_override [String, nil]
       # @return [Array<Hash>] the document's full tag set after replacement (empty Array when detaching all)
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -873,8 +876,8 @@ module Assinafy
       # @see PUT /accounts/{account_id}/documents/{document_id}/tags
       # @example Replace the tag set with a single tag
       #   # Request: PUT /accounts/{account_id}/documents/{document_id}/tags
-      #   # Body: { "tags": ["tag-id-2"] }
-      #   client.documents.replace_tags('document-id', ['tag-id-2'])
+      #   # Body: { "tags": ["Contracts"] }
+      #   client.documents.replace_tags('document-id', ['Contracts'])
       #
       #   # Response (unwrapped data payload):
       #   [
@@ -900,7 +903,7 @@ module Assinafy
       # Attach additional tags to a document without removing existing tags.
       #
       # @param document_id [String]
-      # @param tags [Array<String>] tag IDs per OpenAPI; the deployed API also accepts existing names
+      # @param tags [Array<String>] tag names, sent as given. Unknown names can create new tags.
       # @param account_id_override [String, nil]
       # @return [Array<Hash>] the document's full tag set after the append
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -909,8 +912,8 @@ module Assinafy
       # @see POST /accounts/{account_id}/documents/{document_id}/tags
       # @example Attach a tag without removing existing ones
       #   # Request: POST /accounts/{account_id}/documents/{document_id}/tags
-      #   # Body: { "tags": ["tag-id"] }
-      #   client.documents.append_tags('document-id', ['tag-id'])
+      #   # Body: { "tags": ["customer-agreement"] }
+      #   client.documents.append_tags('document-id', ['customer-agreement'])
       #
       #   # Response (unwrapped data payload):
       #   [
@@ -1177,7 +1180,7 @@ module Assinafy
           raise ValidationError.new('Tags must be a non-empty Array')
         end
 
-        tags.each { |tag| require_string(tag, 'Tag ID') }
+        tags.each { |tag| require_tag_name(tag) }
       end
     end
   end

@@ -311,6 +311,14 @@ RSpec.describe Assinafy::Resources::DocumentResource do
       end
     end
 
+    it 'accepts a Unix expiration for template generation' do
+      payload = { signers: [{ role_id: 'role', id: 'signer' }], expires_at: 4_000_000_000 }
+      stub_request(:post, "#{base_url}/accounts/acc/templates/tmpl/documents")
+        .with(body: payload.to_json).to_return(api_envelope({ id: 'doc' }))
+
+      expect(resource.create_from_template('tmpl', payload)).to eq('id' => 'doc')
+    end
+
     it 'posts template document payload' do
       stub_request(:post, "#{base_url}/accounts/acc/templates/tmpl/documents")
         .to_return(api_envelope({ 'id' => 'doc-1' }))
@@ -379,6 +387,15 @@ RSpec.describe Assinafy::Resources::DocumentResource do
         a_request(:post, "#{base_url}/accounts/acc/documents/doc-1/tags")
           .with(body: { 'tags' => ['tag-1'] })
       ).to have_been_made
+    end
+
+    it 'sends tag names verbatim and rejects overlong names before document creation' do
+      path = "#{base_url}/accounts/acc/documents/doc-1/tags"
+      stub_request(:post, path).with(body: { tags: ['Signed contracts'] })
+                               .to_return(api_envelope([{ id: 'tag-1', name: 'Signed contracts' }]))
+      expect(resource.append_tags('doc-1', ['Signed contracts']).first['id']).to eq('tag-1')
+      expect { resource.create_from_template('tmpl', [{ role_id: 'role', id: 'signer' }], tags: ['a' * 65]) }
+        .to raise_error(Assinafy::ValidationError)
     end
 
     it 'rejects empty tag names' do

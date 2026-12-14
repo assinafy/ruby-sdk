@@ -145,6 +145,8 @@ RSpec.describe Assinafy::Client, type: :coverage_matrix do
        'SignerDocumentResource#send_certified_copy'],
       ['GET',    '/signers/downloads/{token}',
        'SignerDocumentResource#download_certified_copy'],
+      ['GET',    '/signers/downloads/{token}/pades',
+       'SignerDocumentResource#download_certified_copy'],
       ['POST',   '/signers/downloads/{token}/resend',
        'SignerDocumentResource#resend_certified_copy'],
 
@@ -412,14 +414,14 @@ RSpec.describe Assinafy::Client, type: :coverage_matrix do
     end
   end
 
-  it 'lists each operation and SDK wrapper exactly once' do
+  it 'lists each operation once and shares only the certified-copy download wrapper' do
     operations = endpoints.map do |verb, path, _mapping|
       [verb, path.gsub(/\{[^}]+\}/, '{}')]
     end
     wrappers = endpoints.map(&:last)
 
     expect(operations).to eq(operations.uniq)
-    expect(wrappers).to eq(wrappers.uniq)
+    expect(wrappers.tally.select { |_, count| count > 1 }).to eq('SignerDocumentResource#download_certified_copy' => 2)
   end
 
   it 'has no public endpoint wrapper missing from the coverage matrix' do

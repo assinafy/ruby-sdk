@@ -28,6 +28,33 @@ RSpec.describe Assinafy::Resources::FieldResource do
     end
   end
 
+  describe 'choice fields' do
+    it 'sends the options and preserves an explicit display reset and false flags' do
+      payload = { type: 'choice', name: 'Plan', choices: %w[Mensal Anual], display: 'radio', is_active: false }
+      change = { display: nil, is_required: false }
+      path = "#{base_url}/accounts/acc/fields"
+      stub_request(:post, path).with(body: payload.to_json).to_return(api_envelope({ id: 'plan' }))
+      stub_request(:put, "#{path}/plan").with(body: change).to_return(api_envelope({ display: 'menu' }))
+
+      expect(resource.create(payload)).to eq('id' => 'plan')
+      expect(resource.update('plan', change)).to eq('display' => 'menu')
+    end
+
+    it 'rejects invalid choices before creating or editing a definition' do
+      bad = [[], ['A'], %w[A A], (1..21).map(&:to_s), ['A', 1], ['A', 'x' * 101],
+             ['A', ' B'], %W[A B\nC], ['A', '<b>'], ['A', '&amp;'], %w[A 東京]]
+      bad.each do |choices|
+        expect { resource.create(type: 'choice', name: 'Plan', choices: choices) }
+          .to raise_error(Assinafy::ValidationError)
+        expect { resource.update('plan', choices: choices) }.to raise_error(Assinafy::ValidationError)
+      end
+      expect { resource.create(type: 'choice', name: 'Plan') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.update('plan', display: 'list') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.update('plan', is_required: 'no') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.create(type: 'text', name: 'Code', is_active: 1) }.to raise_error(Assinafy::ValidationError)
+    end
+  end
+
   describe '#list' do
     it 'keeps documented underscore query params' do
       stub_request(:get, "#{base_url}/accounts/acc/fields")
