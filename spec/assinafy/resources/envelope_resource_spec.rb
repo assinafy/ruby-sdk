@@ -21,7 +21,7 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
 
   it 'estimates the same payload without creating an envelope' do
     cost = { 'total_credits' => 1.5, 'has_sufficient_resources' => true }
-    with_reminder = payload.merge(reminder: 'weekly')
+    with_reminder = payload.merge(reminder: 'weekly', signers: [{ id: 'signer', sign_as: 'Witness' }])
     stub_request(:post, "#{base_url}/estimate-cost").with(body: with_reminder.to_json).to_return(api_envelope(cost))
     expect(resource.estimate_cost(with_reminder)).to eq(cost)
   end

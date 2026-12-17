@@ -9,7 +9,7 @@ module Assinafy
     class TemplateResource < BaseResource
       # List templates with pagination metadata.
       #
-      # @param params [Hash] documented `search`, `page`, and `per_page` query parameters
+      # @param params [Hash] `search`, `status`, `tags`, `sort`, `page` and `per_page` filters
       # @param account_id_override [String, nil]
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [Template, ...], meta: { current_page:, per_page:, ... } }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -27,7 +27,7 @@ module Assinafy
       #   #       "name" => "sample-contract-one-page.pdf",
       #   #       "document_name" => "sample-contract-one-page.pdf",
       #   #       "message" => nil,
-      #   #       "status" => "ready",
+      #   #       "status" => "Ready",
       #   #       "pages" => [{ "id" => "template-page-id", "number" => 1, "fields" => [] }],
       #   #       "roles" => [{ "id" => "role-id", "name" => "TemplateEditor" }],
       #   #       "tags" => [{ "id" => "tag-id-3", "name" => "HR" }],
@@ -65,7 +65,7 @@ module Assinafy
       #   #   "name" => "sample-contract-one-page.pdf",
       #   #   "document_name" => "sample-contract-one-page.pdf",
       #   #   "message" => nil,
-      #   #   "status" => "ready",
+      #   #   "status" => "Ready",
       #   #   "pages" => [
       #   #     {
       #   #       "id" => "template-page-id", "number" => 1, "height" => 2100, "width" => 1275,
@@ -80,12 +80,33 @@ module Assinafy
       #   #   "updated_at" => "2024-07-19T15:23:03Z"
       #   # }
       def get(template_id, account_id_override = nil)
-        acc_id  = account_id(account_id_override)
-        tmpl_id = require_id(template_id, 'Template ID')
+        path = template_path(template_id, account_id_override)
 
         call('Failed to fetch template') do
-          http_get("accounts/#{acc_id}/templates/#{tmpl_id}")
+          http_get(path)
         end
+      end
+
+      # Move a template and its future sends. Existing documents keep their team.
+      # OAuth applications need `templates:write`.
+      #
+      # @param template_id [String] existing template
+      # @param team_id [String, nil] destination team, or nil for workspace visibility (owner only)
+      # @param account_id_override [String, nil] workspace ID
+      # @return [Hash] the updated Template
+      # @raise [ValidationError] for invalid IDs
+      # @raise [ApiError] when the API refuses the move
+      # @raise [NetworkError] on transport or TLS failure
+      # @see PUT /accounts/{accountId}/templates/{templateId}/team
+      # @example Body {"team_id":"legal"}
+      #   client.templates.set_team('template-id', 'legal')
+      #   # => { 'resource' => 'template', 'id' => 'template-id', 'team_id' => 'legal',
+      #   #      'name' => 'Contract', 'document_name' => 'contract.pdf', 'message' => nil,
+      #   #      'status' => 'Uploaded', 'pages' => [], 'tags' => [],
+      #   #      'roles' => [{ 'id' => 'role-id', 'name' => 'TemplateEditor', 'assignment_type' => 'Editor' }],
+      #   #      'created_at' => '2026-07-20T15:57:18Z', 'updated_at' => '2026-07-20T15:57:19Z' }
+      def set_team(template_id, team_id, account_id_override = nil)
+        move_to_team("#{template_path(template_id, account_id_override)}/team", team_id)
       end
 
       # Create a template by uploading a source document. The endpoint requires a
@@ -114,7 +135,7 @@ module Assinafy
       #   #   "name" => "contract.pdf",
       #   #   "document_name" => "contract.pdf",
       #   #   "message" => nil,
-      #   #   "status" => "uploaded",
+      #   #   "status" => "Uploaded",
       #   #   "pages" => [],
       #   #   "roles" => [{ "id" => "role-id-2", "name" => "TemplateEditor",
       #   #                 "assignment_type" => "Editor", "created_at" => "2026-07-20T15:57:19Z",
@@ -158,18 +179,17 @@ module Assinafy
       #   #   "name" => "Renamed",
       #   #   "document_name" => "sample-contract-one-page.pdf",
       #   #   "message" => "Please sign",
-      #   #   "status" => "ready",
+      #   #   "status" => "Ready",
       #   #   "created_at" => "2024-07-19T15:23:03Z",
       #   #   "updated_at" => "2024-07-19T16:00:00Z"
       #   #   # ... (full Template Object: pages, roles, tags; see docs for full shape)
       #   # }
       def update(template_id, payload, account_id_override = nil)
-        acc_id  = account_id(account_id_override)
-        tmpl_id = require_id(template_id, 'Template ID')
-        body    = body_params(require_payload(payload, 'Template payload'))
+        path = template_path(template_id, account_id_override)
+        body = body_params(require_payload(payload, 'Template payload'))
 
         call('Failed to update template') do
-          http_put("accounts/#{acc_id}/templates/#{tmpl_id}", body)
+          http_put(path, body)
         end
       end
 
@@ -191,11 +211,10 @@ module Assinafy
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       def delete(template_id, account_id_override = nil)
-        acc_id  = account_id(account_id_override)
-        tmpl_id = require_id(template_id, 'Template ID')
+        path = template_path(template_id, account_id_override)
 
         call_void('Failed to delete template') do
-          http_delete("accounts/#{acc_id}/templates/#{tmpl_id}")
+          http_delete(path)
         end
       end
 
@@ -220,13 +239,18 @@ module Assinafy
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       def download_page(template_id, page_id, account_id_override = nil)
-        acc_id  = account_id(account_id_override)
-        tmpl_id = require_id(template_id, 'Template ID')
-        pid     = require_id(page_id, 'Page ID')
+        path = template_path(template_id, account_id_override)
+        pid  = require_id(page_id, 'Page ID')
 
         call_binary('Failed to download template page') do
-          http_get("accounts/#{acc_id}/templates/#{tmpl_id}/pages/#{pid}/download")
+          http_get("#{path}/pages/#{pid}/download")
         end
+      end
+
+      private
+
+      def template_path(template_id, override)
+        "accounts/#{account_id(override)}/templates/#{require_id(template_id, 'Template ID')}"
       end
     end
   end

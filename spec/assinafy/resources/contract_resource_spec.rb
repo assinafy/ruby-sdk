@@ -40,6 +40,7 @@ RSpec.describe Assinafy::Resources::ContractResource do
     it 'rejects unknown, mistyped, and invalid filters before a request' do
       invalid = [
         { status: ['unknown'] }, { ending_within_days: -1 }, { sort: 'name' },
+        { end_date_from: '2027-01-02', end_date_to: '2027-01-01' },
         { expand: 'assignment' }, { end_date_from: '2026-02-30' }, { per_page: 0 }, { unknown: true }
       ]
 
@@ -116,6 +117,10 @@ RSpec.describe Assinafy::Resources::ContractResource do
         { renewal_term_months: 0 }, { auto_renew: 'yes' },
         { renewal_term_months: false }, { notice_period_days: false },
         { updated_at: '2026-10-23' },
+        { start_date: '2027-01-02', end_date: '2027-01-01' },
+        { metadata: 51.times.to_h { |i| ["key#{i}", 'value'] } },
+        { external_references: Array.new(21) { |i| { id: i.to_s, system: 'crm' } } },
+        { external_references: ['invalid'] },
         { metadata: { invalid: 1 } }, { external_references: [{ system: 'bad value', id: '1' }] }
       ]
 

@@ -45,6 +45,13 @@ RSpec.describe Assinafy::Resources::AccountResource do
   end
 
   describe '#update' do
+    it 'preserves a false MFA policy and refuses text flags' do
+      stub_request(:put, "#{base_url}/accounts/acc").with(body: { require_mfa: false })
+                                                    .to_return(api_envelope({ 'require_mfa' => false }))
+      expect(resource.update(require_mfa: false)).to eq('require_mfa' => false)
+      expect { resource.update(require_mfa: 'false') }.to raise_error(Assinafy::ValidationError)
+    end
+
     it 'PUTs the account payload' do
       stub_request(:put, "#{base_url}/accounts/acc")
         .with(body: hash_including('name' => 'Renamed'))
@@ -130,6 +137,16 @@ RSpec.describe Assinafy::Resources::AccountResource do
   end
 
   describe '#upload_logo' do
+    it 'sets the part content type from the file extension' do
+      { jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+        bin: 'application/octet-stream' }.each do |extension, mime|
+        stub_request(:post, "#{base_url}/accounts/acc/logo")
+          .with { |request| request.body.include?("Content-Type: #{mime}") }
+          .to_return(api_envelope({ 'mime_type' => mime }))
+        expect(resource.upload_logo(buffer: 'bytes', file_name: "logo.#{extension}")['mime_type']).to eq(mime)
+      end
+    end
+
     it 'POSTs the logo as multipart/form-data' do
       stub_request(:post, "#{base_url}/accounts/acc/logo")
         .to_return(api_envelope({ 'mime_type' => 'image/png', 'version' => 1 }))
@@ -250,7 +267,7 @@ RSpec.describe Assinafy::Resources::AccountResource do
     it 'rejects non-origins and unsafe IDs before any request' do
       invalid = ['http://example.com', 'https://*.example.com', 'https://example.com/path',
                  'https://user:pass@example.com', 'https://example.com?x=1', 'https://example.com#fragment',
-                 'https://example.com:65536', 'relative', nil]
+                 'https://example.com:65536', 'https://bad host', 'relative', nil]
       invalid.each do |value|
         expect { resource.create_embed_origin(value) }.to raise_error(Assinafy::ValidationError)
       end

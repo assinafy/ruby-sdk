@@ -13,9 +13,8 @@ module Assinafy
     # Three behaviours set these routes apart from the rest of the API, and the
     # SDK handles each of them here:
     #
-    # 1. **No envelope.** `/oauth/token`, `/oauth/revoke` and `/oauth/userinfo`
-    #    answer with flat JSON (RFC 6749 §5.1/§5.2, OIDC Core §5.3.2), never
-    #    `{status, data, message}`. These methods return the body as-is.
+    # 1. **Response bodies.** Token and userinfo return flat JSON. Revocation
+    #    discards the empty data array in the success envelope.
     # 2. **No workspace credentials.** `/oauth/token` and `/oauth/revoke` are
     #    unauthenticated routes that identify the client through `client_id` in
     #    the body, so the SDK strips `X-Api-Key`/`Authorization` from them and
@@ -261,7 +260,7 @@ module Assinafy
       # @param client_id       [String] the registered client identifier
       # @param token_type_hint [String, nil] `"access_token"` or `"refresh_token"`
       # @param client_secret   [String, nil] confidential clients only
-      # @return [nil] the endpoint returns no body
+      # @return [nil] discards the empty data array
       # @raise [Assinafy::OAuthError] `invalid_client` (401) only
       #
       # @see POST /oauth/revoke
@@ -279,7 +278,7 @@ module Assinafy
       #   #   client_id=client-id
       #   #   token_type_hint=refresh_token
       #   #
-      #   # Response: HTTP 200, empty body
+      #   # Response: HTTP 200, {"status":200,"data":[]}
       #   # => nil
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input

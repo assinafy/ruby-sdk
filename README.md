@@ -113,8 +113,10 @@ pedido, incluindo os métodos de cada signatário, antes da rede. Templates conf
 `pending_signature` para ler o assignment gerado. `idempotency_key:` evita duplicar a criação após perda de resposta.
 
 Para restringir o acesso desde o envio, use `client.documents.upload('contrato.pdf', team_id: equipe_id)`.
-A mesma opção vale para a criação por template e para `upload_and_request_signatures`. Sem equipe, todos no
-espaço de trabalho veem o documento. Consulte [equipes e permissões](docs/GUIDE.md#teams-and-visibility)
+A mesma opção vale para `upload_and_request_signatures`. Com `templates:write`, use
+`client.templates.set_team(template_id, equipe_id)` para que novos documentos herdem a equipe do template.
+Os documentos já enviados mantêm a equipe anterior. Um proprietário pode passar `nil` para liberar o template
+para todo o espaço de trabalho. Consulte [equipes e permissões](docs/GUIDE.md#teams-and-visibility)
 para os escopos OAuth `teams:read` e `teams:write`, a identidade da conta e o acesso de cada integração.
 Na limpeza de um upload, `documents.delete(id, unassigned_only: true)` preserva documentos com assignment.
 
@@ -148,6 +150,11 @@ O prazo deve ficar pelo menos uma hora no futuro. Sem fuso, vale UTC. Uma data s
 Na criação de assignments e documentos por template e em `reset_expiration`, o prazo também aceita
 segundos Unix em número inteiro ou texto. Para remover o prazo, passe `nil` explicitamente ao redefini-lo.
 
+Use `sign_as` para indicar em que qualidade a pessoa assina um documento, template ou envelope.
+Em um assignment, o mesmo contato pode assinar [em duas qualidades](docs/GUIDE.md#two-signing-capacities)
+com uma única assinatura. Repita o ID exato com dois valores diferentes de `sign_as` e os mesmos métodos,
+etapa e opção de assinatura embutida. Em `collect`, associe ao menos um campo a cada qualidade.
+
 Na biometria, `signers.start_identity_verification(consent: true, signer_access_code:)` devolve uma URL bearer:
 preserve o fragmento e não a armazene em logs ou browser storage. O revisor usa `assignments.identity_review`,
 `identity_review_image` e `decide_identity_review`. Evidências existem apenas durante `InReview` e não devem ser
@@ -165,6 +172,11 @@ assinatura e rubrica. Envie `true` ou `false` para `checkbox`, o texto exato par
 para `number`. Campos opcionais podem ficar sem valor. Veja [campos e opções](docs/GUIDE.md#fields).
 O mesmo código autentica `documents.details`, o download original, thumbnails e páginas;
 expansões e artefatos renderizados com assinaturas continuam restritos à workspace.
+
+Para exigir a rolagem até o fim, envie `require_scroll_to_end: true` na criação ou no agendamento do assignment.
+Consulte `assignments.signer_document(signer_access_code: codigo, expand: 'require_scroll_to_end')`.
+Só passe `scrolled_to_end: true` a `sign` ou `sign_multiple` após o signatário chegar ao fim de cada documento.
+O certificado registra essa declaração. Veja o [fluxo de confirmação](docs/GUIDE.md#scroll-confirmation).
 
 Assinatura embutida usa `embedded: true` em signatários Email/Whatsapp, origens cadastradas em `accounts` e
 `assignments.create_embed_session` no servidor. Exige recurso Embed e chave de API, sem OAuth de terceiros.

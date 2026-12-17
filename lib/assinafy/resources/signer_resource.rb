@@ -27,6 +27,7 @@ module Assinafy
       # @option payload [String] :government_id         CPF/CNPJ; required for DigitalCertificate signers
       # @return [Hash] normalized request body
       # @raise [ValidationError] when the payload is malformed
+      # @see #create
       # @example Preflight a signer without making an API request
       #   body = client.signers.validate_create!(
       #     full_name: 'Example Signer', email: 'signer@example.com'
@@ -219,6 +220,9 @@ module Assinafy
       # @param email               [String]
       # @param account_id_override [String, nil]
       # @return [Hash, nil] the matching signer object, or nil when none matches
+      # @raise [ValidationError] on an invalid email or workspace ID
+      # @raise [ApiError, NetworkError] on request failure
+      # @see #list
       # @example Find a signer by email
       #   signer = client.signers.find_by_email('signer@example.com')
       #

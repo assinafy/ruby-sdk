@@ -27,13 +27,9 @@ module Assinafy
         DocumentExpired SignerIdentityReviewRequired SignerWhatsappFailed
       ].freeze
 
-      # Fetch the authenticated user's profile. The current OpenAPI response is
-      # an `AuthUser` directly, while the deployed API returns the login-like
-      # `{ 'user' => AuthUser, 'accounts' => [...] }` shape. The SDK does not reshape
-      # either form; it returns the envelope's `data` value unchanged.
+      # Fetch the authenticated user and their workspaces.
       #
-      # @return [Hash{String=>Object}] an AuthUser Hash, or the deployed API's
-      #   `{ 'user' => {..}, 'accounts' => [{..}] }` form
+      # @return [Hash{String=>Object}] UserWithAccounts with `user` and `accounts`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
@@ -44,20 +40,7 @@ module Assinafy
       #   # Request: GET /users/self
       #   client.users.me
       #
-      #   # Current OpenAPI response (unwrapped data payload):
-      #   {
-      #     'id' => 'user-id',
-      #     'name' => 'Example User',
-      #     'email' => 'user@example.com',
-      #     'telephone' => nil,
-      #     'government_id' => '',
-      #     'is_email_verified' => true,
-      #     'has_accepted_terms' => true,
-      #     'created_at' => '2026-05-12T18:05:11Z',
-      #     'to_be_deleted_at' => nil
-      #   }
-      #
-      #   # Shape returned by the deployed API (also passed through unchanged):
+      #   # Unwrapped response
       #   {
       #     'user' => {
       #       'id' => 'user-id',

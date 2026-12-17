@@ -388,7 +388,7 @@ module Assinafy
       def list_as_workspace: (String signer_id, ?params params) -> list_result
       def search: (String signer_id, ?String? query, ?params params, ?signer_access_code: String?) -> list_result
       def search_as_workspace: (String signer_id, ?String? query, ?params params) -> list_result
-      def sign_multiple: (Array[String] document_ids, signer_access_code: String) -> Array[api_object]
+      def sign_multiple: (Array[String] document_ids, signer_access_code: String, ?scrolled_to_end: bool?) -> Array[api_object]
       def decline_multiple: (
         Array[String] document_ids,
         decline_reason: String,
@@ -439,7 +439,7 @@ module Assinafy
         ?expand: String | Array[String] | nil,
         ?document_id: String?
       ) -> api_object
-      def sign: (String document_id, String assignment_id, Array[params] items, signer_access_code: String) -> api_object
+      def sign: (String document_id, String assignment_id, Array[params] items, signer_access_code: String, ?scrolled_to_end: bool?) -> api_object
       def decline: (
         String document_id,
         String assignment_id,
@@ -471,6 +471,7 @@ module Assinafy
     class TemplateResource < BaseResource
       def list: (?params params, ?String? account_id_override) -> list_result
       def get: (String template_id, ?String? account_id_override) -> api_object
+      def set_team: (String template_id, String? team_id, ?String? account_id_override) -> api_object
       def create: (upload_source source, ?params options, ?String? account_id_override) -> api_object
       def update: (String template_id, params payload, ?String? account_id_override) -> api_object
       def delete: (String template_id, ?String? account_id_override) -> nil
@@ -562,6 +563,7 @@ module Assinafy
       ?team_id: String?,
       ?copy_receivers: Array[String]?,
       ?reminder: String?,
+      ?require_scroll_to_end: bool?,
       ?account_id: String?,
       ?max_total_credits: Numeric | String | nil
     ) -> workflow_result

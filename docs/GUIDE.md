@@ -324,11 +324,11 @@ previous one finishes. A certificate signer is alone in its step. Deadlines must
 `2106-02-07T06:28:15Z`. ISO timestamps without an offset use UTC. A date alone means 23:59 UTC.
 Assignment creation, template generation and resets also accept Unix seconds as integers or numeric strings.
 Use `0`, `'0'`, `''` or `nil` for no deadline. A reset always requires the last argument.
-List a contact only once, even if its ID differs in case or trailing spaces.
+Use each contact ID once unless the signer has [two capacities](#two-signing-capacities).
 
 For collect estimates the SDK counts distinct field signers and supplies the default pricing descriptor
 for each inferred signer. A method-only estimate needs one descriptor per signer. Template estimates
-send only role IDs and methods. Keep names, email addresses, team IDs and idempotency keys for creation.
+send role IDs, methods and capacities. Keep names, email addresses, team IDs and idempotency keys for creation.
 
 Bind a distinct signer to each `Signer` role. Supply a `CopyReceiver` entry only for someone who should receive
 a copy. Fill `Editor` fields through `editor_fields`. Processing creates the assignment after upload.
@@ -378,6 +378,26 @@ result[:signer_ids]       # => ["signer-id"]
 
 It is not transactional: on a later failure, `e.context[:document]` and `e.context[:signer_ids]` list what was
 created so you can clean up.
+
+#### Two signing capacities
+
+A contact can sign an assignment in two capacities with one invitation, one verification and one charge.
+Use the exact same contact ID twice, two distinct explicit `sign_as` values and matching verification,
+notification, step and embedding settings. Changing the ID's case or adding trailing spaces is invalid.
+
+```ruby
+roles = %w[Party Witness].map { |capacity| { id: signer.fetch('id'), sign_as: capacity } }
+request = { method: 'virtual', signers: roles, require_scroll_to_end: true }
+price = client.assignments.estimate_cost(document_id, request)
+assignment = client.assignments.create(document_id, request.merge(max_total_credits: price.fetch('total_credits')))
+# One entry in assignment['signers'] and two in assignment['items']
+client.documents.signer_capacities(document_id)
+# => [{ 'signer_id' => 'signer-id', 'sign_as' => 'Party' }, { 'signer_id' => 'signer-id', 'sign_as' => 'Witness' }]
+```
+
+For `collect`, set `sign_as` on each field belonging to that contact and place at least one field for each
+capacity. Use one capacity per envelope signer or template signing role. An envelope applies it to later
+documents too. Template copy receivers ignore it.
 
 ### 6. The signer experience
 
@@ -660,6 +680,11 @@ client.accounts.notification_policy # { 'editable' => true, 'owners_receive_all'
 client.accounts.update_notification_policy(events: { SignerViewed: false }, owners_receive_all: true)
 ```
 
+To require MFA for workspace members in Assinafy apps, an owner who already uses MFA can call
+`client.accounts.update(require_mfa: true)`. The SDK sends `{"require_mfa":true}` and returns the updated
+account. An owner without MFA receives `409 OwnerMfaRequired`. An explicit `false` disables the policy.
+API keys and third-party OAuth tokens are unaffected.
+
 Usage and notification policy are unavailable to third-party OAuth applications. Policy writes require an owner;
 they merge only supplied event flags. A disabled workspace event suppresses it across channels even when a
 member enables it. `SignerIdentityReviewRequired: false` disables only push; its email is always sent.
@@ -694,19 +719,26 @@ id = team.fetch('id')
 client.teams.update(id, name: 'Legal affairs')
 added = client.teams.add_members(id, [member_id]) # => { 'team' => ..., 'credentials' => [...] }
 client.documents.upload('contract.pdf', team_id: id)
-client.documents.create_from_template(template_id, [role_signer], team_id: id)
+client.templates.set_team(template_id, id) # PUT {"team_id":"legal"} returns the updated Template
+client.documents.create_from_template(template_id, [role_signer]) # inherits the template's team
 client.documents.set_team(document_id, id)
 client.envelopes.set_team(envelope_id, id)
 ```
 
-Pass the team at upload to avoid initial workspace-wide visibility. Moving a document in an envelope moves
-the envelope and its documents together. An owner can pass `nil` to make them visible to the entire workspace.
+Use `templates:write` to move a template into a team you belong to as its creator, or into any team as
+an owner. Every member sees team templates, even with `sender` visibility. The creator and owners retain access.
+New sends inherit the template's team. A different `team_id` returns `400`. Earlier sends stay where they were.
+Only owners can call `client.templates.set_team(template_id, nil)` to restore workspace visibility.
+The body is `{"team_id":null}` and the returned template has `team_id: nil`.
+
+Pass the team at upload to restrict initial visibility. Move an envelope through `envelopes.set_team` to
+move all its documents together. An owner can pass `nil` for workspace visibility.
 A sender can move their own documents to a team they belong to. For envelopes this includes ownership of
 every document previously removed.
 
 ```ruby
 client.teams.remove_member(id, member_id)
-client.teams.move(id, destination_id) # => { 'documents' => 2, 'envelopes' => 1 }
+client.teams.move(id, destination_id) # => { 'documents' => 2, 'envelopes' => 1, 'templates' => 1 }
 client.teams.delete(id)              # => { 'deleted' => true } or 409 if contents remain
 ```
 
@@ -727,7 +759,7 @@ client.accounts.update_member_credentials(member_id, api_key: false, oauth_grant
 ### Users
 
 ```ruby
-client.users.me
+client.users.me # => { 'user' => AuthUser, 'accounts' => [AuthAccount] }. OAuth apps use oauth.userinfo.
 client.users.stats(granularity: 'daily', month: '2026-06')  # cross-account KPI rows
 client.users.notification_preferences                 # returns all thirteen owner-email preferences
 client.users.update_notification_preferences(SignerDeclined: false) # partial request; returns all thirteen
@@ -1033,6 +1065,24 @@ The `sign` body is the API's camelCase exception: the SDK maps `item_id`/`field_
 `itemId`/`fieldId`/`pageId` (camelCase input passes through). Assignment listing sends the camelCase `accountId`
 query parameter.
 
+#### Scroll confirmation
+
+Pass `require_scroll_to_end: true` to assignment creation, scheduling or `upload_and_request_signatures`.
+The requirement is fixed at creation. After verification, read the flag from the open signing page.
+
+```ruby
+view = client.assignments.signer_document(signer_access_code: code, expand: %w[envelope require_scroll_to_end])
+# GET /sign?signer-access-code=code&expand=envelope,require_scroll_to_end
+# The open document includes "require_scroll_to_end" and "envelope".
+```
+
+When required, keep the signing action disabled until the signer reaches the end. Bind the declaration to the
+signing page's actual scroll state. For a virtual assignment after the signer has confirmed their data, use
+`client.assignments.sign(document_id, assignment_id, [], signer_access_code: code, scrolled_to_end: reached_end)`.
+A true value adds `?scrolled_to_end=true` alongside the access code. The body stays `[]` and the result is the
+signer's assignment. With `signer_documents.sign_multiple` the declaration covers every listed document.
+Omitting it where required returns `400 ScrollToEndRequired`. The certificate records the signer's declaration.
+
 ### Signer documents (multi-document workflows)
 
 ```ruby
@@ -1062,7 +1112,7 @@ includes the envelope's remaining documents.
 ### Templates
 
 ```ruby
-client.templates.list(search: 'contract', per_page: 25)
+client.templates.list(search: 'contract', status: 'Ready', tags: 'tag-a,tag-b', sort: '-updated_at', per_page: 25)
 client.templates.get('template-id')
 client.templates.create({ file_path: './contract.pdf' })   # multipart upload, up to 25 MB
 client.templates.create({ buffer: pdf_bytes, file_name: 'contract.pdf' })

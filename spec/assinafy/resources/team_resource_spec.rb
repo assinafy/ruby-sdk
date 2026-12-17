@@ -29,7 +29,7 @@ RSpec.describe Assinafy::Resources::TeamResource do
   end
 
   it 'moves all contents with an explicit null or destination ID' do
-    counts = { 'documents' => 2, 'envelopes' => 1 }
+    counts = { 'documents' => 2, 'envelopes' => 1, 'templates' => 3 }
     [nil, 'other'].each do |destination|
       stub_request(:put, "#{url}/legal/move").with(body: { team_id: destination }).to_return(api_envelope(counts))
       expect(teams.move('legal', destination)).to eq(counts)

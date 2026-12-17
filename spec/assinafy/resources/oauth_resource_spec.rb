@@ -252,7 +252,7 @@ RSpec.describe Assinafy::Resources::OAuthResource do
     it 'posts the token without workspace credentials and returns nil' do
       stub_request(:post, "#{base_url}/oauth/revoke")
         .with { |request| without_workspace_auth?(request) }
-        .to_return(status: 200, body: '')
+        .to_return(api_envelope([]))
 
       expect(
         resource.revoke(token: 'a-token', client_id: 'client-id', token_type_hint: 'refresh_token')

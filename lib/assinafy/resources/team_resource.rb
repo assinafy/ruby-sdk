@@ -64,13 +64,13 @@ module Assinafy
       # @param team_id [String] source team
       # @param destination [String, nil] destination ID or nil to make all contents workspace-visible
       # @param account_id_override [String, nil] workspace ID
-      # @return [Hash] counts of documents and envelopes moved
+      # @return [Hash] counts of documents, envelopes and templates moved
       # @raise [ValidationError] for invalid IDs
       # @raise [ApiError, NetworkError] on request failure
       # @see PUT /accounts/{accountId}/teams/{teamId}/move
       # @example Body {"team_id":null}
       #   client.teams.move('legal', nil)
-      #   # => { 'documents' => 3, 'envelopes' => 1 }
+      #   # => { 'documents' => 3, 'envelopes' => 1, 'templates' => 2 }
       def move(team_id, destination, account_id_override = nil)
         move_to_team("#{team_path(team_id, account_id_override)}/move", destination)
       end

@@ -266,7 +266,7 @@ module Assinafy
       #   client.documents.details('document-id', signer_access_code: 'signer-access-code')
       def details(document_id, expand: nil, signer_access_code: WORKSPACE)
         doc_id = require_id(document_id, 'Document ID')
-        expansions = document_expansions(expand)
+        expansions = expansions(expand, %w[envelope_id envelope])
         access_code = document_access_code(signer_access_code)
         raise ValidationError.new('expand requires workspace authentication') if access_code && expansions
 
@@ -324,6 +324,7 @@ module Assinafy
       # @param poll_interval_seconds [Integer] (default: 2)
       # @return [Hash] the document once it is ready
       # @raise [Assinafy::Error] on timeout or terminal failed status
+      # @see #details
       # @example Block until a freshly uploaded document is processed
       #   # Polls GET /documents/{document_id} every 2s until status is ready.
       #   client.documents.wait_until_ready('document-id', max_wait_seconds: 30)
@@ -682,7 +683,7 @@ module Assinafy
       #
       # @param template_id          [String]
       # @param signers_or_payload   [Array<Hash>, Hash] signers with required +role_id+ and
-      #   optional +verification_method+ / +notification_methods+; signer IDs are not required
+      #   optional +verification_method+, +notification_methods+ and +sign_as+. Signer IDs are optional
       # @param account_id_override  [String, nil]
       # @return [Hash] cost breakdown with current account balances
       #
@@ -716,7 +717,7 @@ module Assinafy
         tmpl_id = require_id(template_id, 'Template ID')
         acc_id  = account_id(account_id_override)
         signers = template_body(signers_or_payload).fetch('signers').map do |signer|
-          signer.slice('role_id', 'verification_method', 'notification_methods')
+          signer.slice('role_id', 'verification_method', 'notification_methods', 'sign_as')
         end
 
         call('Failed to estimate cost from template') do
@@ -967,6 +968,9 @@ module Assinafy
       #
       # @param document_id [String]
       # @return [Boolean]
+      # @raise [ValidationError] on an invalid document ID
+      # @raise [ApiError, NetworkError] on request failure
+      # @see #details
       # @example Check whether every signer has completed
       #   # Fetches GET /documents/{document_id} and inspects status + assignment.summary.
       #   client.documents.fully_signed?('document-id')
@@ -991,6 +995,9 @@ module Assinafy
       #
       # @param document_id [String]
       # @return [Hash{Symbol=>Integer,Float}]
+      # @raise [ValidationError] on an invalid document ID
+      # @raise [ApiError, NetworkError] on request failure
+      # @see #details
       # @example Derive signing progress from the document's assignment summary
       #   # Fetches GET /documents/{document_id} and reduces assignment.summary locally.
       #   client.documents.signing_progress('document-id')
@@ -1085,17 +1092,6 @@ module Assinafy
 
       def document_access_code(signer_access_code)
         signer_access_code.equal?(WORKSPACE) ? nil : require_signer_access_code(signer_access_code)
-      end
-
-      def document_expansions(expand)
-        return nil if expand.nil?
-
-        values = expand.is_a?(String) ? expand.split(',', -1) : expand
-        unless values.is_a?(Array) && !values.empty? && (values - %w[envelope_id envelope]).empty?
-          raise ValidationError.new('expand must contain envelope_id and/or envelope')
-        end
-
-        values.join(',')
       end
 
       def activity_params(params)

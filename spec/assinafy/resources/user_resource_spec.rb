@@ -6,7 +6,7 @@ RSpec.describe Assinafy::Resources::UserResource do
   let(:resource)   { described_class.new(connection) }
 
   describe '#me' do
-    it 'returns the direct AuthUser shape documented by OpenAPI' do
+    it 'preserves a bare user payload for backwards compatibility' do
       stub_request(:get, "#{base_url}/users/self")
         .to_return(api_envelope({ 'id' => 'u1', 'email' => 'user@example.com' }))
 

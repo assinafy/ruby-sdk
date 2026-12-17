@@ -2,6 +2,20 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.8.0] - 2026-12-17
+
+### Added
+
+- Move a template to a team or restore workspace visibility with `templates.set_team`.
+- Invite a contact to sign an assignment in two capacities with one signature and one charge.
+- Set a signing capacity for envelope signers and template roles.
+- Require scroll confirmation on immediate or scheduled assignments and submit it for individual or batch signing.
+
+### Fixed
+
+- Preserve signer IDs, steps and embedded settings in assignment estimates and capacities in template estimates.
+- Reject non-boolean workspace MFA settings before issuing an update.
+
 ## [2.7.0] - 2026-12-14
 
 ### Added

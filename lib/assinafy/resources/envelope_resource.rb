@@ -25,6 +25,7 @@ module Assinafy
       end
 
       # @param payload [Hash] EnvelopeCreateRequest: name, signers, documents, optional message/reminder/credit ceiling
+      #   Each signer's optional `sign_as` applies to every document, including later additions.
       # @param account_id_override [String, nil]
       # @param idempotency_key [String, nil] reuse after a lost response to avoid creating or charging twice
       # @return [Hash] DocumentEnvelope; notification failure does not undo creation
@@ -348,7 +349,7 @@ module Assinafy
 
       def envelope_signer(signer)
         require_payload(signer, 'Envelope signer')
-        require_keys!(signer, %w[id verification_method notification_methods embedded])
+        require_keys!(signer, %w[id verification_method notification_methods embedded sign_as])
         require_id(signer['id'], 'Signer ID')
         AssignmentResource.build_payload(signers: [signer]).fetch('signers').first
       end

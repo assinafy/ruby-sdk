@@ -151,8 +151,10 @@ in one call; it validates the whole request, including each signer's methods, be
 leaves `document` and `signer_ids` in `error.context` if a later step fails.
 
 To restrict visibility from upload, use `client.documents.upload('contract.pdf', team_id: team_id)`.
-Template creation and the workflow helper also accept `team_id:`. Without a team the whole workspace
-can see the document. See [teams and visibility](docs/GUIDE.md#teams-and-visibility) for the
+The workflow helper also accepts `team_id:`. With `templates:write`, call
+`client.templates.set_team(template_id, team_id)` to assign future sends to that team. Existing documents
+keep their team. An owner can pass `nil` to restore workspace visibility for the template.
+See [teams and visibility](docs/GUIDE.md#teams-and-visibility) for the
 `teams:read` and `teams:write` scopes, account identity and per-integration access.
 
 ### Verification and notification methods
@@ -171,7 +173,14 @@ or steps. Deadlines must be at least one hour ahead. Missing offsets mean UTC an
 Assignments, template generation and deadline resets accept Unix seconds as integers or numeric strings.
 Pass `nil` to `reset_expiration` to remove a deadline. `sign_as` records a signing
 capacity (`AssignmentResource::SIGNER_CAPACITIES`). The SDK validates the method, notification channel,
-steps and capacity locally.
+steps and capacity locally. Set a capacity per envelope signer or template signing role.
+On an assignment, one contact can [sign in two capacities](docs/GUIDE.md#two-signing-capacities) with
+one invitation and charge. Repeat the exact ID with two different explicit capacities and matching settings.
+
+Set `require_scroll_to_end: true` when creating or scheduling an assignment to require
+[scroll confirmation](docs/GUIDE.md#scroll-confirmation). Read it with `assignments.signer_document`
+and `expand: 'require_scroll_to_end'`. Pass `scrolled_to_end: true` to `sign` or `sign_multiple` only after
+the signer reaches the end of every document covered by the declaration.
 
 - **Biometric:** the signer consents with `signers.start_identity_verification(consent: true,
   signer_access_code:)` and opens the returned capture URL unchanged (it is a bearer link). An account reviewer
@@ -272,7 +281,7 @@ signers; documents of an open envelope are cancelled through the envelope.
 
 Methods return the unwrapped `data` of the `{ status, message, data }` envelope. Paginated lists return
 `{ data:, meta: }` (`per_page:` becomes `per-page`), simple lists return an `Array`, downloads return a binary
-`String`, and empty successes return `nil`. OAuth endpoints return their RFC objects unchanged.
+`String`, and empty successes return `nil`. OAuth token and userinfo calls return flat objects. Revocation returns `nil`.
 
 | Error | Raised when |
 | --- | --- |

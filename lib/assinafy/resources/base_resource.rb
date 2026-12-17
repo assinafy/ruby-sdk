@@ -215,11 +215,20 @@ module Assinafy
         { 'Idempotency-Key' => key }
       end
 
-      def signing_expansion(value)
+      def expansions(value, allowed)
         return nil if value.nil?
-        return 'envelope' if ['envelope', ['envelope']].include?(value)
 
-        raise ValidationError.new('expand must be envelope')
+        values = value.is_a?(String) ? value.split(',', -1) : value
+        unless values.is_a?(Array) && !values.empty? && (values - allowed).empty?
+          raise ValidationError.new("expand must contain only: #{allowed.join(', ')}")
+        end
+
+        values.join(',')
+      end
+
+      def signing_query(code, scrolled_to_end)
+        require_boolean(scrolled_to_end, 'scrolled_to_end') unless scrolled_to_end.nil?
+        { signer_access_code: require_signer_access_code(code), scrolled_to_end: scrolled_to_end }
       end
 
       def prepare_request(request, params, workspace_auth:)

@@ -108,13 +108,18 @@ module Assinafy
 
       # Update an account.
       #
-      # @param payload [Hash] `name` and/or `notification_sender_type`
+      # @param payload [Hash] `name`, `notification_sender_type` and/or boolean `require_mfa`
+      # @note Enabling MFA requires an owner who already uses it (409 OwnerMfaRequired).
       # @param account_id_override [String, nil]
       # @return [Hash] the updated account (envelope `data` unwrapped)
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       # @see PUT /accounts/{account_id}
+      # @example Require MFA for member logins
+      #   client.accounts.update(require_mfa: true)
+      #   # PUT body {"require_mfa":true}
+      #   # => { 'id' => 'account-id', 'name' => 'Acme', 'require_mfa' => true, 'roles' => ['owner'] }
       # @example Rename the current account
       #   # Request: PUT /accounts/{account_id}
       #   # Body: { "name": "Acme Renamed" }
@@ -134,6 +139,7 @@ module Assinafy
         raise ValidationError.new('Account payload must change at least one field') if body.empty?
 
         require_string(body['name'], 'name') if body.key?('name')
+        require_boolean(body['require_mfa'], 'require_mfa') if body.key?('require_mfa')
         validate_sender_type!(body)
 
         call('Failed to update account') do
@@ -263,8 +269,7 @@ module Assinafy
       # @param source [String, Hash] a path to an image, or a Hash with
       #   `:file_path` (path) **or** `:buffer` + `:file_name` (raw bytes).
       # @param account_id_override [String, nil]
-      # @return [nil, Hash] `nil` for the OpenAPI's no-data envelope; the deployed
-      #   API returns `{ 'mime_type' =>, 'version' =>, 'updated_at' => }`
+      # @return [Hash] the logo's mime_type, version and updated_at
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
@@ -274,13 +279,12 @@ module Assinafy
       #   # Body: file=<binary image/png>
       #   client.accounts.upload_logo('/path/to/logo.png')
       #
-      #   # Deployed-API response (unwrapped data payload):
+      #   # Response (unwrapped data payload):
       #   {
       #     'mime_type' => 'image/png',
       #     'version' => 1784562814,
       #     'updated_at' => '2026-07-20T15:53:35Z'
       #   }
-      #   # => nil when the API returns the documented no-data envelope
       def upload_logo(source, account_id_override = nil)
         acc_id = account_id(account_id_override)
         buffer, file_name = read_source(source)
@@ -293,7 +297,7 @@ module Assinafy
       # Delete the account brand logo.
       #
       # @param account_id_override [String, nil]
-      # @return [nil] the documented success envelope has no `data` payload
+      # @return [nil] discards the empty data array
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input

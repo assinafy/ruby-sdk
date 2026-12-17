@@ -88,6 +88,12 @@ RSpec.describe Assinafy::Resources::SignerResource do
   end
 
   describe '#delete' do
+    it 'deletes the selected workspace contact and discards the empty payload' do
+      stub_request(:delete, "#{base_url}/accounts/test-account/signers/contact")
+        .with(headers: { 'X-Api-Key' => 'test-key' }).to_return(api_envelope([]))
+      expect(resource.delete('contact')).to be_nil
+    end
+
     it 'raises when signer ID is empty' do
       expect { resource.delete('') }.to raise_error(Assinafy::ValidationError)
     end

@@ -272,6 +272,8 @@ RSpec.describe Assinafy::Resources::WebhookResource do
     it 'rejects non-HTTPS URLs for new or changed endpoints before the network' do
       base = { email: 'ops@example.com', events: ['document_ready'] }
 
+      expect { resource.create_endpoint(base.merge(url: 'https://bad host')) }
+        .to raise_error(Assinafy::ValidationError)
       expect { resource.create_endpoint(base.merge(url: 'http://example.com/hook')) }
         .to raise_error(Assinafy::ValidationError, /HTTPS/)
       expect { resource.register(base.merge(url: 'relative/hook')) }

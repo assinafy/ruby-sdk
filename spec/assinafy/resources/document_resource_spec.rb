@@ -110,6 +110,14 @@ RSpec.describe Assinafy::Resources::DocumentResource do
   end
 
   describe '#fully_signed?' do
+    it 'counts completed signers before certification and excludes an empty assignment' do
+      [[2, 2, true], [2, 1, false], [0, 0, false]].each do |total, completed, expected|
+        summary = { signer_count: total, completed_count: completed }
+        stub_request(:get, "#{base_url}/documents/doc-1").to_return(api_envelope({ assignment: { summary: summary } }))
+        expect(resource.fully_signed?('doc-1')).to be(expected)
+      end
+    end
+
     it 'returns true when document status is certificated' do
       stub_request(:get, "#{base_url}/documents/doc-1")
         .to_return(api_envelope({ 'id' => 'doc-1', 'status' => 'certificated' }))
@@ -298,7 +306,7 @@ RSpec.describe Assinafy::Resources::DocumentResource do
     %w[Email Whatsapp].each do |channel|
       it "passes biometric verification and #{channel} through template creation and estimates" do
         signer = { 'role_id' => 'role', 'id' => 'signer', 'verification_method' => 'IdDocumentFaceMatchBasic',
-                   'notification_methods' => [channel] }
+                   'notification_methods' => [channel], 'sign_as' => 'Party' }
         template_url = "#{base_url}/accounts/acc/templates/tmpl/documents"
         stub_request(:post, template_url).with(body: { 'signers' => [signer] })
                                          .to_return(api_envelope({ 'id' => 'doc' }))
@@ -376,6 +384,11 @@ RSpec.describe Assinafy::Resources::DocumentResource do
   end
 
   describe '#append_tags' do
+    it 'requires a nonempty array when appending tags' do
+      expect { resource.append_tags('doc', []) }.to raise_error(Assinafy::ValidationError)
+      expect { resource.append_tags('doc', 'tag') }.to raise_error(Assinafy::ValidationError)
+    end
+
     it 'posts tag IDs to the append endpoint' do
       stub_request(:post, "#{base_url}/accounts/acc/documents/doc-1/tags")
         .to_return(api_envelope([{ 'id' => 'tag-1', 'name' => 'Urgent' }]))
@@ -555,6 +568,13 @@ RSpec.describe Assinafy::Resources::DocumentResource do
   end
 
   describe '#wait_until_ready' do
+    it 'resumes polling after a transient timeout' do
+      stub_request(:get, "#{base_url}/documents/doc-1").to_timeout.then
+                                                       .to_return(api_envelope({ 'status' => 'metadata_ready' }))
+
+      expect(resource.wait_until_ready('doc-1', poll_interval_seconds: 0.01)['status']).to eq('metadata_ready')
+    end
+
     it 'returns the document once details reports a ready status' do
       stub_request(:get, "#{base_url}/documents/doc-1")
         .to_return(api_envelope({ 'id' => 'doc-1', 'status' => 'metadata_ready' }))

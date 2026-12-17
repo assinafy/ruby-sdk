@@ -343,7 +343,7 @@ RSpec.describe Assinafy::Client do
 
     it 'preflights the assignment options before uploading' do
       [{ message: 123 }, { expires_at: 20_261_231 }, { copy_receivers: 'cc-1' }, { copy_receivers: [''] },
-       { reminder: 'monthly' }].each do |bad|
+       { reminder: 'monthly' }, { require_scroll_to_end: 'true' }].each do |bad|
         expect do
           client.upload_and_request_signatures(source: pdf_source, signers: signers, **bad)
         end.to raise_error(Assinafy::ValidationError)
@@ -361,16 +361,18 @@ RSpec.describe Assinafy::Client do
 
       client.upload_and_request_signatures(
         source: pdf_source, signers: signers,
-        expires_at: '2099-12-31T23:59:00Z', copy_receivers: %w[cc-1], reminder: 'weekly'
+        expires_at: '2099-12-31T23:59:00Z', copy_receivers: %w[cc-1], reminder: 'weekly',
+        require_scroll_to_end: true
       )
 
       expect(
         a_request(:post, "#{base_url}/documents/doc-1/assignments").with(
           body: hash_including(
-            'signers'           => [{ 'id' => 'signer-1' }],
-            'expires_at'        => '2099-12-31T23:59:00Z',
-            'copy_receiver_ids' => %w[cc-1],
-            'reminder'          => 'weekly'
+            'signers'               => [{ 'id' => 'signer-1' }],
+            'expires_at'            => '2099-12-31T23:59:00Z',
+            'copy_receiver_ids'     => %w[cc-1],
+            'reminder'              => 'weekly',
+            'require_scroll_to_end' => true
           )
         )
       ).to have_been_made

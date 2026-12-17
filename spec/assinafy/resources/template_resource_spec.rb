@@ -36,6 +36,33 @@ RSpec.describe Assinafy::Resources::TemplateResource do
     end
   end
 
+  describe '#set_team' do
+    it 'moves a template with workspace credentials and returns the updated template' do
+      template = { 'id' => 'tmpl', 'team_id' => 'legal', 'status' => 'Ready' }
+      stub_request(:put, "#{base_url}/accounts/acc/templates/tmpl/team")
+        .with(headers: { 'X-Api-Key' => 'test-key' }, body: { team_id: 'legal' })
+        .to_return(api_envelope(template))
+
+      expect(resource.set_team('tmpl', 'legal')).to eq(template)
+    end
+
+    it 'sends explicit JSON null to clear a team on the selected account' do
+      templates = Assinafy::Client.new(token: 'token', account_id: 'acc').templates
+      stub_request(:put, "#{base_url}/accounts/other/templates/tmpl/team")
+        .with(headers: { 'Authorization' => 'Bearer token' }, body: '{"team_id":null}')
+        .to_return(api_envelope({ 'id' => 'tmpl', 'team_id' => nil }))
+
+      expect(templates.set_team('tmpl', nil, 'other')).to include('team_id' => nil)
+    end
+
+    it 'requires a valid template, team and account before sending' do
+      expect { resource.set_team('..', 'legal') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.set_team('tmpl', '') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.set_team('tmpl', false) }.to raise_error(Assinafy::ValidationError)
+      expect { resource.set_team('tmpl', nil, '/') }.to raise_error(Assinafy::ValidationError)
+    end
+  end
+
   describe '#create' do
     it 'uploads the source file as multipart/form-data' do
       stub_request(:post, "#{base_url}/accounts/acc/templates")

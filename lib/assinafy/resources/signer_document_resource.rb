@@ -64,7 +64,7 @@ module Assinafy
       def current(signer_id, signer_access_code:, expand: nil)
         sid         = require_id(signer_id, 'Signer ID')
         access_code = require_signer_access_code(signer_access_code)
-        expansion = signing_expansion(expand)
+        expansion = expansions(expand, %w[envelope])
 
         call('Failed to fetch signer document') do
           http_get("signers/#{sid}/document", { signer_access_code: access_code, expand: expansion },
@@ -210,6 +210,7 @@ module Assinafy
       # Sign multiple virtual-method documents in a single call.
       #
       # Each document must be prepared for the "virtual" signature method.
+      # @param scrolled_to_end [Boolean, nil] true only after scrolling to the end of every listed document
       #
       # @param document_ids       [Array<String>]
       # @param signer_access_code [String]
@@ -226,14 +227,12 @@ module Assinafy
       #   #   { "document_ids": ["document-1", "document-2"] }
       #
       #   # => []
-      def sign_multiple(document_ids, signer_access_code:)
-        ids         = require_array(document_ids, 'Document IDs').map { |id| require_id(id, 'Document ID') }
-        access_code = require_signer_access_code(signer_access_code)
+      def sign_multiple(document_ids, signer_access_code:, scrolled_to_end: nil)
+        ids = require_array(document_ids, 'Document IDs').map { |id| require_id(id, 'Document ID') }
+        query = signing_query(signer_access_code, scrolled_to_end)
 
         call_array('Failed to sign documents') do
-          http_put('signers/documents/sign-multiple',
-                   body_params(document_ids: ids),
-                   { signer_access_code: access_code }, workspace_auth: false)
+          http_put('signers/documents/sign-multiple', { document_ids: ids }, query, workspace_auth: false)
         end
       end
 

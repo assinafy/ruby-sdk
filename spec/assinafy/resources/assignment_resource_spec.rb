@@ -37,6 +37,7 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
 
   describe '.build_payload' do
     it 'rejects invalid payloads and methods' do
+      expect { described_class.build_payload(signers: [false]) }.to raise_error(Assinafy::ValidationError)
       expect { described_class.build_payload([]) }.to raise_error(Assinafy::ValidationError)
       expect do
         described_class.build_payload(method: 'typo', signers: ['s1'])
@@ -47,6 +48,51 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
       ['a', 'A', 'a '].each do |id|
         expect { described_class.build_payload(signers: ['a', { signer_id: id }]) }
           .to raise_error(Assinafy::ValidationError, /distinct/)
+      end
+    end
+
+    context 'when one contact signs in two capacities' do
+      let(:pair) { %w[Party Witness].map { |capacity| { id: 's', sign_as: capacity } } }
+
+      it 'keeps both items and counts the contact once in its certificate step' do
+        signers = pair.map { |ref| ref.merge(verification_method: 'DigitalCertificate', step: 1) }
+        body = described_class.build_payload(signers: signers)
+        expect(body['signers']).to eq(signers.map { |ref| ref.transform_keys(&:to_s) })
+      end
+
+      it 'prices the same two IDs and capacities it sends to creation' do
+        path = "#{base_url}/documents/doc/assignments"
+        payload = { method: 'virtual', signers: pair, require_scroll_to_end: true }
+        stub_request(:post, "#{path}/estimate-cost").with(body: payload.except(:require_scroll_to_end))
+                                                    .to_return(api_envelope({ 'total_credits' => 0 }))
+        stub_request(:post, path).with(body: payload).to_return(api_envelope({ 'id' => 'asg' }))
+
+        resource = described_class.new(connection, 'acc')
+        expect(resource.estimate_cost('doc', payload)).to eq('total_credits' => 0)
+        expect(resource.create('doc', payload)).to eq('id' => 'asg')
+      end
+
+      it 'rejects ambiguous contact IDs, missing, repeated or conflicting capacities and extra entries' do
+        [{ id: 'S' }, { id: 's ' }, { sign_as: nil }, { sign_as: 'Party' }, { step: 1 },
+         { embedded: true }, { verification_method: 'Whatsapp' }, { notification_methods: ['Whatsapp'] }].each do |bad|
+          expect { described_class.build_payload(signers: [pair.first, pair.last.merge(bad)]) }
+            .to raise_error(Assinafy::ValidationError)
+        end
+        expect { described_class.build_payload(signers: pair + [{ id: 's', sign_as: 'Sign' }]) }
+          .to raise_error(Assinafy::ValidationError)
+      end
+
+      it 'requires all fields of that contact to name one of the two capacities and covers both' do
+        field = { signer_id: 's', field_id: 'signature',
+                  display_settings: { left: 0, top: 0, width: 20, height: 10, fontSize: 8 } }
+        build = lambda do |*capacities|
+          fields = capacities.map { |capacity| field.merge(sign_as: capacity) }
+          described_class.build_payload(method: 'collect', signers: pair, entries: [{ page_id: 'p', fields: fields }])
+        end
+        expect(build.call('Party', 'Witness')['entries'].first['fields'].last['sign_as']).to eq('Witness')
+        [%w[Party Party], %w[Party Sign], ['Party', nil], ['Party', 'Witness', nil]].each do |values|
+          expect { build.call(*values) }.to raise_error(Assinafy::ValidationError)
+        end
       end
     end
 
@@ -426,6 +472,34 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
     end
   end
 
+  it 'surfaces a required scroll without retrying or declaring it on the signer’s behalf' do
+    resource = described_class.new(connection)
+    request = stub_request(:post, "#{base_url}/documents/doc/assignments/asg")
+              .with(query: { 'signer-access-code' => 'code' }, body: '[]')
+              .to_return(json_response({ code: 'ScrollToEndRequired' }, status: 400))
+
+    expect { resource.sign('doc', 'asg', [], signer_access_code: 'code') }
+      .to raise_error(Assinafy::ApiError) { |error| expect(error.error_code).to eq('ScrollToEndRequired') }
+    expect(request).to have_been_requested.once
+  end
+
+  it 'reads a scroll requirement and only declares it through an explicit signer query' do
+    resource = described_class.new(connection)
+    query = { 'signer-access-code' => 'code' }
+    stub_request(:get, "#{base_url}/sign")
+      .with(query: query.merge(expand: 'envelope,require_scroll_to_end')) { |req| without_workspace_auth?(req) }
+      .to_return(api_envelope({ 'require_scroll_to_end' => true }))
+    result = resource.signer_document(signer_access_code: 'code', expand: %w[envelope require_scroll_to_end])
+    expect(result.fetch('require_scroll_to_end')).to be(true)
+
+    stub_request(:post, "#{base_url}/documents/doc/assignments/asg")
+      .with(query: query.merge(scrolled_to_end: 'true'), body: '[]') { |req| without_workspace_auth?(req) }
+      .to_return(api_envelope({ 'id' => 'asg' }))
+    expect(resource.sign('doc', 'asg', [], signer_access_code: 'code', scrolled_to_end: true)).to eq('id' => 'asg')
+    expect { resource.sign('doc', 'asg', [], signer_access_code: 'code', scrolled_to_end: 'false') }
+      .to raise_error(Assinafy::ValidationError)
+  end
+
   describe '#estimate_cost' do
     it 'requires the input used to price the chosen method before sending' do
       resource = described_class.new(connection, 'acc')
@@ -464,7 +538,8 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
     it 'omits creation-only fields from the estimate body' do
       path = "#{base_url}/documents/doc-1/assignments/estimate-cost"
       request = stub_request(:post, path)
-                .with(body: { 'method' => 'virtual', 'signers' => [{ 'verification_method' => 'Email' }] })
+                .with(body: { method: 'virtual', signers: [{ id: 's', verification_method: 'Email',
+                                                            step: 1, embedded: true }] })
                 .to_return(api_envelope({ 'total_credits' => 0 }))
 
       resource = described_class.new(connection, 'acc')
@@ -877,10 +952,12 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
 
     it 'reuses assignment normalization and sends a Unix schedule with a zoned deadline' do
       body = { method: 'virtual', signers: [{ id: 'signer', sign_as: 'Witness' }], reminder: 'weekly', send_at: send_at,
+               require_scroll_to_end: false,
                expires_at: Time.at(send_at + 7200).utc.iso8601, max_total_credits: 0 }
       stub_request(:post, "#{base_url}/documents/doc/scheduled-sends")
         .with(body: body, headers: { 'X-Api-Key' => 'test-key' }).to_return(api_envelope({ status: 'pending' }))
       payload = { signers: [{ signer_id: 'signer', sign_as: 'Witness' }], reminder: 'weekly',
+                  require_scroll_to_end: false,
                   expires_at: send_at + 7200, max_total_credits: 0 }
       expect(resource.schedule('doc', payload, send_at: send_at)).to eq('status' => 'pending')
       expect(payload[:expires_at]).to eq(send_at + 7200)

@@ -259,6 +259,8 @@ RSpec.describe Assinafy::Client, type: :coverage_matrix do
        'TemplateResource#list'],
       ['GET',    '/accounts/{account_id}/templates/{template_id}',
        'TemplateResource#get'],
+      ['PUT',    '/accounts/{account_id}/templates/{template_id}/team',
+       'TemplateResource#set_team'],
       ['POST',   '/accounts/{account_id}/templates',
        'TemplateResource#create'],
       ['PUT',    '/accounts/{account_id}/templates/{template_id}',

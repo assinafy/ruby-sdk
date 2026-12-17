@@ -172,6 +172,7 @@ module Assinafy
     # @param wait_for_ready [Boolean]        poll until the document is metadata-ready (default true)
     # @param expires_at     [String, Integer, nil] ISO 8601 date, timestamp or Unix seconds
     # @param copy_receivers [Array<String>, nil] signer IDs that only receive copies
+    # @param require_scroll_to_end [Boolean, nil] require a scroll declaration before signing
     # @param reminder       [String, nil] automatic email reminders: `daily` or `weekly`
     # @param team_id        [String, nil]    file the upload under this team
     # @param account_id     [String, nil]    override the client default
@@ -244,11 +245,11 @@ module Assinafy
     def upload_and_request_signatures(source:, signers:, message: nil,
                                       wait_for_ready: true, expires_at: nil,
                                       copy_receivers: nil, reminder: nil, account_id: nil,
-                                      team_id: nil, max_total_credits: nil)
+                                      team_id: nil, max_total_credits: nil, require_scroll_to_end: nil)
       Validation.require_boolean(wait_for_ready, 'wait_for_ready')
       assignment_payload = { method: 'virtual', message: message, expires_at: expires_at,
                              copy_receivers: copy_receivers, reminder: reminder,
-                             max_total_credits: max_total_credits }
+                             max_total_credits: max_total_credits, require_scroll_to_end: require_scroll_to_end }
       contacts, options = preflight_workflow(signers, assignment_payload)
 
       @logger.info("Starting upload and signature workflow for #{signers.length} signer(s)")

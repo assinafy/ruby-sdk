@@ -211,6 +211,11 @@ RSpec.describe Assinafy::Resources::BaseResource do
   end
 
   describe 'upload source validation' do
+    it 'reads a file path and keeps the supplied upload name' do
+      source = resource.source(file_path: __FILE__, file_name: 'upload.txt')
+      expect(source).to eq([File.binread(__FILE__), 'upload.txt'])
+    end
+
     it 'accepts String PDF bytes with a safe file name' do
       expect(resource.pdf(buffer: "prefix\n%PDF-1.7\n", file_name: 'contract.pdf')).to be_nil
     end

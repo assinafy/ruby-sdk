@@ -166,6 +166,16 @@ RSpec.describe Assinafy::Resources::SignerDocumentResource do
   end
 
   describe '#sign_multiple' do
+    it 'sends a boolean scroll declaration for the whole batch with signer credentials only' do
+      query = { 'signer-access-code' => 'code', 'scrolled_to_end' => 'true' }
+      stub_request(:put, "#{base_url}/signers/documents/sign-multiple")
+        .with(query: query, body: { document_ids: %w[a b] }) { |req| without_workspace_auth?(req) }
+        .to_return(api_envelope([]))
+      expect(resource.sign_multiple(%w[a b], signer_access_code: 'code', scrolled_to_end: true)).to eq([])
+      expect { resource.sign_multiple(['a'], signer_access_code: 'code', scrolled_to_end: 1) }
+        .to raise_error(Assinafy::ValidationError)
+    end
+
     it 'requires at least one document ID' do
       expect do
         resource.sign_multiple([], signer_access_code: 'code')

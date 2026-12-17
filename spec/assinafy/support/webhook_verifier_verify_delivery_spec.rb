@@ -33,6 +33,7 @@ RSpec.describe Assinafy::Support::WebhookVerifier, '#verify_delivery' do
     expect(verifier.verify_delivery("#{body} ", headers, now: time)).to be false
     expect(verifier.verify_delivery(body, headers, now: time + 301)).to be false
     expect(verifier.verify_delivery(body, headers.except('webhook-id'), now: time)).to be false
+    expect(verifier.verify_delivery(body, nil, now: time)).to be false
   end
 
   it 'rejects secrets without the whsec_ prefix' do

@@ -9,7 +9,7 @@ module Assinafy
     # See https://api.assinafy.com.br/v1/docs#assignment for the full
     # documentation of these endpoints.
     class AssignmentResource < BaseResource
-      OPTIONAL_FIELDS   = %i[message expires_at reminder max_total_credits].freeze
+      OPTIONAL_FIELDS   = %i[message expires_at reminder max_total_credits require_scroll_to_end].freeze
       METHODS           = %w[virtual collect].freeze
       REMINDERS         = %w[daily weekly].freeze
       DIGITAL_CERTIFICATE_REQUIRES_VIRTUAL = 'digital_certificate_requires_virtual'
@@ -63,11 +63,14 @@ module Assinafy
         #
         # - `signers: ['id1', 'id2']` — bare IDs
         # - `signers: [{ id:, verification_method:, notification_methods:, step:, embedded:, sign_as: }]`
+        # - One exact contact ID twice with distinct explicit `sign_as` values and matching settings.
+        #   For collect, set `sign_as` on each of that contact's fields and place fields for both capacities.
         # - Legacy `signer_ids:`/`signerIds:` arrays of IDs
         #
         # @note Virtual requires signers. Collect uses the signers on its fields. List a signer
         #   explicitly to configure their verification, notification, step, capacity or embedding.
         # @param payload [Hash]
+        # @option payload [Boolean] :require_scroll_to_end require a scroll declaration when signing
         # @param options [Hash]
         # @option options [Boolean] :allow_signers_without_id allow estimate-cost
         #   payloads where method-only signer descriptors carry no id
@@ -147,22 +150,46 @@ module Assinafy
 
         def assignment_signers(signers, method, entries, options)
           normalised = signers.map { |ref| normalise_signer_ref(ref, options) }
-          ids = normalised.filter_map { |signer| signer[:id]&.rstrip&.downcase }
-          raise ValidationError.new('Signers must be distinct') unless ids.uniq == ids
-
+          groups, anonymous = signer_groups(normalised)
           validate_certificate_method!(method, normalised)
-          validate_signing_steps!(normalised, options)
-          if method == 'collect' && ids.size == normalised.size
-            exact = options[:require_signers] || normalised.any? { |signer| signer[:step] }
-            inferred = validate_collect_entries!(entries, ids, exact)
-            # Pricing needs one descriptor per signer, including those inferred from placed fields.
-            normalised.concat(inferred.map { {} }) if options[:allow_signers_without_id]
+          validate_signing_steps!(groups.values.map(&:first) + anonymous, options)
+          return normalised unless method == 'collect'
+
+          inferred = validate_collect_entries!(entries, groups, anonymous.any?)
+          if inferred.any? && (options[:require_signers] || normalised.any? { |signer| signer[:step] })
+            raise ValidationError.new('Every field signer must be listed when using steps, scheduling or envelopes')
           end
+
+          # Pricing needs a descriptor even for a signer inferred from placed fields.
+          normalised.concat(inferred.map { {} }) if options[:allow_signers_without_id]
           normalised
         end
 
+        def signer_groups(signers)
+          groups = signers.group_by { |signer| signer[:id]&.rstrip&.downcase }
+          anonymous = groups.delete(nil) || []
+          groups.each_value { |refs| validate_capacities!(refs) if refs.length > 1 }
+          [groups, anonymous]
+        end
+
+        def validate_capacities!(refs)
+          capacities = refs.filter_map { |ref| ref[:sign_as] }
+          unless refs.length == 2 && capacities.uniq.length == 2 && refs.first[:id] == refs.last[:id]
+            raise ValidationError.new('Signers must be distinct unless one ID has two explicit, distinct capacities')
+          end
+
+          settings = refs.map do |ref|
+            channel = ref[:notification_methods]&.first
+            method = ref[:verification_method] || channel || 'Email'
+            [method, channel || (method == 'Whatsapp' ? 'Whatsapp' : 'Email'), ref[:step], ref.fetch(:embedded, false)]
+          end
+          return if settings.first == settings.last
+
+          raise ValidationError.new('Both capacities must use the same methods, step and embedded setting')
+        end
+
         def add_optional_fields!(result, payload)
-          OPTIONAL_FIELDS.each { |key| result[key] = payload[key] if payload[key] }
+          result.merge!(payload.slice(*OPTIONAL_FIELDS))
           receivers = payload[:copy_receiver_ids] || payload[:copy_receivers]
           result[:copy_receiver_ids] = receivers if receivers
         end
@@ -187,6 +214,9 @@ module Assinafy
             raise ValidationError.new('message must be a String', { message: payload[:message] })
           end
 
+          if payload.key?(:require_scroll_to_end)
+            require_boolean(payload[:require_scroll_to_end], 'require_scroll_to_end')
+          end
           Utils.require_expiration(payload[:expires_at])
           Utils.require_credit_ceiling(payload[:max_total_credits])
           require_one_of(payload[:reminder], REMINDERS, 'reminder') unless payload[:reminder].nil?
@@ -202,28 +232,35 @@ module Assinafy
           end
         end
 
-        def validate_collect_entries!(entries, signer_ids, exact)
-          assigned = entries.flat_map { |entry| collect_signer_ids(entry) }.map(&:downcase)
-          raise ValidationError.new('Collect requires at least one field') if assigned.empty?
+        def validate_collect_entries!(entries, groups, anonymous)
+          # Method-only estimates cannot associate unnamed descriptors with individual fields.
+          pairs = groups.select { |_, refs| refs.length > 1 }
+          return [] if anonymous && pairs.empty?
 
-          inferred = assigned.uniq - signer_ids
-          if inferred.any? && exact
-            raise ValidationError.new('Every field signer must be listed when using steps, scheduling or envelopes')
-          end
-          unless (signer_ids - assigned).empty?
+          fields = entries.flat_map { |entry| collect_fields(entry) }.group_by { |field| field['signer_id'].downcase }
+          raise ValidationError.new('Collect requires at least one field') if fields.empty?
+          unless (groups.keys - fields.keys).empty?
             raise ValidationError.new('Every collect signer must own at least one field')
           end
 
-          inferred
+          pairs.each { |id, refs| validate_field_capacities!(fields.fetch(id), refs) }
+          anonymous ? [] : fields.keys - groups.keys
         end
 
-        def collect_signer_ids(entry)
+        def validate_field_capacities!(fields, refs)
+          capacities = fields.map { |field| field['sign_as'] }.uniq
+          return if capacities.length == 2 && (refs.map { |ref| ref[:sign_as] } - capacities).empty?
+
+          raise ValidationError.new('Each field must name a sign_as and both capacities must have fields')
+        end
+
+        def collect_fields(entry)
           page = Utils.body_params(require_payload(entry, 'Collect entry'))
           require_string(page['page_id'], 'Collect page ID')
           fields = page['fields']
           raise ValidationError.new('Collect fields must be an Array') unless fields.is_a?(Array)
 
-          fields.map { |field| validate_collect_field!(field) }
+          fields.each { |field| validate_collect_field!(field) }
         end
 
         def validate_collect_field!(field)
@@ -241,7 +278,6 @@ module Assinafy
             valid &&= %w[left top].include?(key) ? value >= 0 : value > 0
             raise ValidationError.new("Invalid display_settings #{key}") unless valid
           end
-          field['signer_id']
         end
 
         def extract_signer_refs(payload)
@@ -511,7 +547,6 @@ module Assinafy
         doc_id = require_id(document_id, 'Document ID')
         estimate_options = { allow_signers_without_id: true }
         body = self.class.build_payload(payload, estimate_options).slice('method', 'signers', 'entries')
-        body['signers']&.map! { |signer| signer.slice('verification_method', 'notification_methods', 'sign_as') }
 
         call('Failed to estimate assignment cost') do
           http_post("documents/#{doc_id}/assignments/estimate-cost", body)
@@ -744,7 +779,7 @@ module Assinafy
       #
       # @param signer_access_code  [String]
       # @param has_accepted_terms  [Boolean, nil]
-      # @param expand [String, Array<String>, nil] envelope to include its id and name
+      # @param expand [String, Array<String>, nil] envelope, require_scroll_to_end or both
       # @param document_id [String, nil] another document in the access code's envelope
       # @return [Hash] the document (id, account_id, name, status, artifacts, signing_url, ...) with an
       #   embedded current_signer and assignment (items filtered to the current signer); no pages array
@@ -752,6 +787,10 @@ module Assinafy
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       # @see GET /sign
+      # @example Read a scroll requirement while the code is open
+      #   client.assignments.signer_document(signer_access_code: 'code', expand: 'require_scroll_to_end')
+      #   # GET /sign?signer-access-code=code&expand=require_scroll_to_end
+      #   # Adds 'require_scroll_to_end' => true or false to the document below.
       # @example Resolve the document a signer was invited to sign
       #   resource.signer_document(signer_access_code: "signer-access-code")
       #   # (no request body — signer-access-code is a query param)
@@ -781,7 +820,7 @@ module Assinafy
         access_code = require_signer_access_code(signer_access_code)
         accepted = has_accepted_terms.nil? ? nil : require_boolean(has_accepted_terms, 'has_accepted_terms')
         require_id(document_id, 'Document ID') unless document_id.nil?
-        expansion = signing_expansion(expand)
+        expansion = expansions(expand, %w[envelope require_scroll_to_end])
 
         call('Failed to fetch signer assignment document') do
           http_get('sign',
@@ -805,6 +844,7 @@ module Assinafy
       # @param assignment_id      [String]
       # @param items              [Array<Hash>] [] for virtual; the API validates required collect values
       # @param signer_access_code [String]
+      # @param scrolled_to_end [Boolean, nil] send true only when the signer reached the end of the document
       # @return [Hash] signing result: the signer's assignment with only their items,
       #   without signing URLs or other parties' contact details and government IDs
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -821,17 +861,16 @@ module Assinafy
       #   #    "pageId" => "page-id", "value" => "Signed by Example Signer" }]
       #   # => { 'resource' => 'assignment', 'id' => 'assignment-id', 'document_id' => 'document-id',
       #   #      'method' => 'collect', 'items' => [{ 'id' => 'assignment-item-id', 'completed' => true, ... }], ... }
-      def sign(document_id, assignment_id, items, signer_access_code:)
+      def sign(document_id, assignment_id, items, signer_access_code:, scrolled_to_end: nil)
         doc_id = require_id(document_id, 'Document ID')
         asg_id = require_id(assignment_id, 'Assignment ID')
         raise ValidationError.new('Assignment items must be an Array') unless items.is_a?(Array)
 
         body = items.map { |item| normalise_sign_item(item) }
-        access_code = require_signer_access_code(signer_access_code)
+        query = signing_query(signer_access_code, scrolled_to_end)
 
         call('Failed to sign assignment') do
-          http_post("documents/#{doc_id}/assignments/#{asg_id}", body,
-                    { signer_access_code: access_code }, workspace_auth: false)
+          http_post("documents/#{doc_id}/assignments/#{asg_id}", body, query, workspace_auth: false)
         end
       end
 

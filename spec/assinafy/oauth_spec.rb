@@ -292,10 +292,10 @@ RSpec.describe Assinafy::OAuth do
     end
 
     it 'rejects insecure or malformed callback URLs and mixed scope arrays' do
-      ['http://localhost/cb', '/callback', 'https://example.com/cb#fragment', 'https://user:pass@example.com/cb']
+      ['https://bad host', 'http://localhost/cb', '/callback', 'https://example.com/cb#fragment', 'https://user:pass@example.com/cb']
         .each do |uri|
         expect do
-          described_class.authorization_url(client_id: 'id', redirect_uri: uri,
+          described_class.authorization_url(client_id: 'id', redirect_uri: uri, scope: 'openid',
                                             code_verifier: described_class.generate_code_verifier)
         end.to raise_error(Assinafy::ValidationError)
       end
