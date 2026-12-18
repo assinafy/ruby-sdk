@@ -761,14 +761,18 @@ client.accounts.update_member_credentials(member_id, api_key: false, oauth_grant
 ```ruby
 client.users.me # => { 'user' => AuthUser, 'accounts' => [AuthAccount] }. OAuth apps use oauth.userinfo.
 client.users.stats(granularity: 'daily', month: '2026-06')  # cross-account KPI rows
-client.users.notification_preferences                 # returns all thirteen owner-email preferences
-client.users.update_notification_preferences(SignerDeclined: false) # partial request; returns all thirteen
+client.users.notification_preferences                 # returns all fifteen owner-email preferences
+client.users.update_notification_preferences(PlanLimitNear: false, PlanLimitReached: true)
 client.users.push_preferences                        # eight phone-push preferences; separate from email
 client.users.update_push_preferences(SignerViewed: false) # partial request; returns the full push map
 ```
 
 Email and push preferences apply to the user across workspaces. They accept boolean values and reject unknown
 keys or an empty update. These personal settings are unavailable to third-party OAuth applications.
+
+Owners of Free workspaces can choose whether to receive email when they approach the monthly document
+limit (`PlanLimitNear`) or use the last document (`PlanLimitReached`). Each notice goes out at most once
+per month per workspace. Only `users.update_notification_preferences` accepts these two flags.
 
 Both stats methods validate `granularity` (`monthly` or `daily`) and `month` (`YYYY-MM`) locally; daily statistics
 require `month`. They return rows
@@ -779,6 +783,38 @@ with `period`, `documents_uploaded`, `documents_sent`, `signature_requests`,
 `signature_requests_verification_digital_certificate`, `signature_requests_viewed`,
 `signature_requests_completed`, and `documents_certified`.
 
+### Document retention
+
+Use an owner's API key. Third-party OAuth apps cannot use these routes. Owners on any plan can list
+and restore documents hidden by retention. Reading or changing the period, inspecting a document's
+retention and keeping a document require an eligible Pro or Enterprise plan or an Enterprise contract.
+
+```ruby
+client.accounts.document_retention # => { 'period' => nil }
+client.documents.retention('doc')  # => { 'deletes_on' => '2027-01-08', 'kept' => false }
+client.accounts.hidden_documents(page: 1, per_page: 20)
+# => { data: [{ 'id' => 'hidden-doc', 'name' => 'Agreement.pdf',
+#              'hidden_on' => '2027-01-08', 'erases_on' => '2027-02-07' }],
+#      meta: { current_page: 1, per_page: 20, total: 1, last_page: 1 } }
+```
+
+**Changing the period affects documents that already finished.** The period starts on completion,
+decline, cancellation or expiry. The API warns owners seven days before hiding a document and schedules
+erasure 30 days after hiding. Documents under contract tracking, open envelopes and documents awaiting
+signatures, review or certification stay visible. Use the following writes independently.
+
+```ruby
+client.accounts.update_document_retention('P12M') # {"period":"P12M"} => { 'period' => 'P12M' }
+client.accounts.update_document_retention(nil)    # {"period":null} => { 'period' => nil }
+client.documents.keep('doc')                      # no body => { 'deletes_on' => nil, 'kept' => true }
+client.accounts.restore_hidden_document('hidden-doc') # no body => { 'deletes_on' => nil, 'kept' => true }
+```
+
+Choose `P3M`, `P6M`, `P12M`, `P24M` or `P60M`. Pass `nil` explicitly to stop future hiding.
+Already hidden documents still need restoration. Restoring returns a document to its team and keeps it
+permanently exempt, as does `keep` for a visible document. A member-deleted document returns 404.
+Once erasure starts, restoration returns 410. Hash verification can still return `erased_at`.
+
 ### Documents
 
 ```ruby
@@ -787,6 +823,8 @@ client.documents.list(page: 1, per_page: 20, status: 'pending_signature')
 client.documents.list(tags: ['tag-id-1', 'tag-id-2'])        # documents carrying every listed tag
 client.documents.list(envelope_id: 'envelope-id')             # documents in an envelope
 client.documents.search('contract')                          # lightweight GET .../documents/search
+client.documents.search('contract', expand: 'awaiting_certification')
+# => { data: [{ 'id' => 'doc', 'status' => 'pending_signature', 'awaiting_certification' => true, ... }], ... }
 client.documents.upload({ file_path: './contract.pdf' })     # named after the file
 client.documents.upload({ buffer: pdf_bytes, file_name: 'contract.pdf' })
 client.documents.rename('document-id', 'renamed.pdf')        # PATCH /documents/{id}
@@ -1087,7 +1125,7 @@ Omitting it where required returns `400 ScrollToEndRequired`. The certificate re
 
 ```ruby
 client.signer_documents.current('signer-id', signer_access_code: 'code')
-client.signer_documents.list('signer-id', { status: 'pending_signature' }, signer_access_code: 'code')
+client.signer_documents.list('signer-id', { page: 1, per_page: 20 }, signer_access_code: 'code')
 client.signer_documents.search('signer-id', 'contract', signer_access_code: 'code')
 client.signer_documents.list_as_workspace('signer-id')                 # same route with your API key
 client.signer_documents.search_as_workspace('signer-id', 'contract')
@@ -1100,6 +1138,10 @@ client.signer_documents.download_certified_copy(token) # binary PDF, token only
 client.signer_documents.download_certified_copy(token, pades: true) # qualified PDF when available
 client.signer_documents.resend_certified_copy(token) # delivery metadata as above
 ```
+
+Check `is_readable` on each row returned by `signer_documents.list` with an access code. When false,
+open that document's own signing link before requesting its data or files. A true value can include a
+biometric check still in review. It does not confirm approval or override closed access.
 
 Signer downloads require the access code and serve only `original`; use the workspace download API for other
 artifacts. Certified copies are delivered by email or WhatsApp with their own download token.

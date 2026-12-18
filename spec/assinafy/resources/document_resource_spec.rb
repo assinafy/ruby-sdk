@@ -15,6 +15,15 @@ RSpec.describe Assinafy::Resources::DocumentResource do
       expect(result[:data].first['id']).to eq('doc-1')
     end
 
+    it 'expands certification status only on document search and preserves false' do
+      row = { 'id' => 'doc', 'awaiting_certification' => false }
+      stub_request(:get, "#{base_url}/accounts/acc/documents/search")
+        .with(query: { 'expand' => 'awaiting_certification' }).to_return(api_envelope([row]))
+
+      expect(resource.search(nil, expand: ['awaiting_certification'])).to eq(data: [row])
+      expect { resource.search(nil, expand: 'unrelated') }.to raise_error(Assinafy::ValidationError)
+    end
+
     it 'keeps a caller-supplied search filter when no query is given' do
       stub_request(:get, "#{base_url}/accounts/acc/documents/search")
         .with(query: { 'search' => 'from-params' }).to_return(api_envelope([]))
@@ -893,6 +902,25 @@ RSpec.describe Assinafy::Resources::DocumentResource do
       expect(resource.create_from_template('template', payload)['team_id']).to eq('legal')
       expect(resource.estimate_cost_from_template('template', payload)['total_credits']).to eq(0)
       expect { resource.create_from_template('template', payload, team_id: '') }.to raise_error(Assinafy::ValidationError)
+    end
+  end
+
+  describe 'retention' do
+    it 'reads a hiding notice and keeps the document without a request body' do
+      path = "#{base_url}/documents/doc/retention"
+      notice = { 'deletes_on' => '2027-01-08', 'kept' => false }
+      kept = { 'deletes_on' => nil, 'kept' => true }
+      stub_request(:get, path).to_return(api_envelope(notice))
+      stub_request(:put, "#{path}/keep").with(headers: { 'X-Api-Key' => 'test-key' }, body: '')
+                                        .to_return(api_envelope(kept))
+
+      expect(resource.retention('doc')).to eq(notice)
+      expect(resource.keep('doc')).to eq(kept)
+    end
+
+    it 'rejects invalid IDs before reading or keeping a document' do
+      expect { resource.retention('') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.keep('../doc') }.to raise_error(Assinafy::ValidationError)
     end
   end
 end

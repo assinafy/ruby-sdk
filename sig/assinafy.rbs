@@ -205,6 +205,10 @@ module Assinafy
       def member_credentials: (String user_id, ?String? account_id_override) -> api_object
       def update_member_credentials: (String user_id, params payload, ?String? account_id_override) -> api_object
       def usage: (?String? account_id_override) -> api_object
+      def document_retention: (?String? account_id_override) -> api_object
+      def update_document_retention: (String? period, ?String? account_id_override) -> api_object
+      def hidden_documents: (?params params, ?String? account_id_override) -> list_result
+      def restore_hidden_document: (String document_id, ?String? account_id_override) -> api_object
       def notification_policy: (?String? account_id_override) -> api_object
       def update_notification_policy: (params payload, ?String? account_id_override) -> api_object
       def list_embed_origins: (?String? account_id_override) -> Array[api_object]
@@ -296,6 +300,8 @@ module Assinafy
       def replace_tags: (String document_id, Array[String] tags, ?String? account_id_override) -> Array[api_object]
       def append_tags: (String document_id, Array[String] tags, ?String? account_id_override) -> Array[api_object]
       def detach_tag: (String document_id, String tag_id, ?String? account_id_override) -> api_object
+      def retention: (String document_id) -> api_object
+      def keep: (String document_id) -> api_object
       def signer_capacities: (String document_id) -> Array[api_object]
       def notification_history: (String document_id) -> Array[api_object]
       def watchers: (String document_id) -> Array[api_object]

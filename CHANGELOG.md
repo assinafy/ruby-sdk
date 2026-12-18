@@ -2,6 +2,14 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.9.0] - 2026-12-18
+
+### Added
+
+- Read and update workspace retention, list and restore hidden documents, and keep individual documents.
+- Configure personal email alerts for approaching and reaching the monthly document limit.
+- Request `awaiting_certification` in document searches with a string or an array.
+
 ## [2.8.0] - 2026-12-17
 
 ### Added

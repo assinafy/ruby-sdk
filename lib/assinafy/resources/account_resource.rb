@@ -335,6 +335,75 @@ module Assinafy
         call('Failed to fetch account usage') { http_get("accounts/#{acc_id}/usage") }
       end
 
+      # Read the owner's retention setting on an eligible plan.
+      # @param account_id_override [String, nil] workspace ID
+      # @return [Hash] period in months or nil for indefinite retention
+      # @raise [Assinafy::ValidationError] on an invalid workspace ID
+      # @raise [Assinafy::ApiError] on refusal, including third-party OAuth or plan restrictions
+      # @raise [Assinafy::NetworkError] on transport or TLS failure
+      # @see GET /accounts/{accountId}/document-retention
+      # @example Read the period (no body)
+      #   client.accounts.document_retention # => { 'period' => 'P12M' }
+      def document_retention(account_id_override = nil)
+        path = retention_path(account_id_override)
+        call('Failed to fetch document retention') { http_get(path) }
+      end
+
+      # Set the period for finished documents, including existing ones. Only owners on eligible plans
+      # can change it. Disabling retention does not prevent erasure of already hidden documents.
+      # @param period [String, nil] P3M, P6M, P12M, P24M, P60M or explicit nil to disable
+      # @param account_id_override [String, nil] workspace ID
+      # @return [Hash] saved setting
+      # @raise [Assinafy::ValidationError] on an invalid workspace ID or period
+      # @raise [Assinafy::ApiError] on an unsuccessful API response
+      # @raise [Assinafy::NetworkError] on transport or TLS failure
+      # @see PUT /accounts/{accountId}/document-retention
+      # @example Disable retention
+      #   # Body: { "period": null }
+      #   client.accounts.update_document_retention(nil) # => { 'period' => nil }
+      def update_document_retention(period, account_id_override = nil)
+        require_one_of(period, %w[P3M P6M P12M P24M P60M], 'period') unless period.nil?
+        path = retention_path(account_id_override)
+        call('Failed to set document retention') { http_put(path, { period: period }) }
+      end
+
+      # List documents hidden by retention, newest first. Owners on any plan can restore them.
+      # @param params [Hash] optional positive page and per_page
+      # @param account_id_override [String, nil] workspace ID
+      # @return [Hash] hidden documents and pagination metadata when present
+      # @raise [Assinafy::ValidationError] on invalid parameters or workspace ID
+      # @raise [Assinafy::ApiError] on an unsuccessful API response
+      # @raise [Assinafy::NetworkError] on transport or TLS failure
+      # @see GET /accounts/{accountId}/document-retention/hidden
+      # @example List the first page (query: page=1&per-page=20, no body)
+      #   client.accounts.hidden_documents(page: 1, per_page: 20)
+      #   # => { data: [{ 'id' => 'doc', 'name' => 'Agreement.pdf',
+      #   #                'hidden_on' => '2027-01-08', 'erases_on' => '2027-02-07' }],
+      #   #      meta: { current_page: 1, per_page: 20, total: 1, last_page: 1 } }
+      def hidden_documents(params = {}, account_id_override = nil)
+        path = "#{retention_path(account_id_override)}/hidden"
+        query = query_params(require_payload(params, 'Hidden document parameters'))
+        reject_unknown_keys!(query, %w[page per-page], 'hidden document parameters')
+        query.each { |key, value| require_integer(value, key, 1) }
+        call_list('Failed to list hidden documents') { http_get(path, query) }
+      end
+
+      # Restore a retention-hidden document to its team and exempt it from future retention.
+      # Owners on any plan can restore it until erasure starts. Visible documents stay unchanged.
+      # @param document_id [String] hidden document ID
+      # @param account_id_override [String, nil] workspace ID
+      # @return [Hash] document retention status
+      # @raise [Assinafy::ValidationError] on invalid IDs
+      # @raise [Assinafy::ApiError] on failure, including 410 once erasure starts
+      # @raise [Assinafy::NetworkError] on transport or TLS failure
+      # @see PUT /accounts/{accountId}/document-retention/hidden/{documentId}/restore
+      # @example Restore before erasure (no body)
+      #   client.accounts.restore_hidden_document('doc') # => { 'deletes_on' => nil, 'kept' => true }
+      def restore_hidden_document(document_id, account_id_override = nil)
+        path = "#{retention_path(account_id_override)}/hidden/#{require_id(document_id, 'Document ID')}/restore"
+        call('Failed to restore hidden document') { http_put(path) }
+      end
+
       # Read workspace document-alert rules. `editable` identifies owners who can change them.
       # Third-party OAuth applications cannot access this policy.
       #
@@ -554,6 +623,10 @@ module Assinafy
 
       private
 
+      def retention_path(override)
+        "accounts/#{account_id(override)}/document-retention"
+      end
+
       def credentials_path(user_id, override)
         "accounts/#{account_id(override)}/members/#{require_id(user_id, 'User ID')}/credentials"
       end
@@ -578,7 +651,7 @@ module Assinafy
         return unless body.key?('events')
 
         require_payload(events, 'Notification policy events')
-        codes = UserResource::NOTIFICATION_PREFERENCE_CODES | UserResource::PUSH_PREFERENCE_CODES
+        codes = UserResource::DOCUMENT_EMAIL_CODES | UserResource::PUSH_PREFERENCE_CODES
         require_preferences(events, codes, 'Notification policy events') unless events.empty?
       end
 

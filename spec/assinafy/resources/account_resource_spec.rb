@@ -223,7 +223,7 @@ RSpec.describe Assinafy::Resources::AccountResource do
 
     it 'rejects unknown, empty, and non-boolean policy values before the network' do
       invalid = [{}, { events: {} }, { unknown: true }, { owners_receive_all: nil }, { events: nil },
-                 { events: { Unknown: true } }, { events: { SignerViewed: nil } }]
+                 { events: { PlanLimitNear: false } }, { events: { Unknown: true } }, { events: { SignerViewed: nil } }]
       invalid.each do |payload|
         expect { resource.update_notification_policy(payload) }.to raise_error(Assinafy::ValidationError)
       end
@@ -313,6 +313,66 @@ RSpec.describe Assinafy::Resources::AccountResource do
        { oauth_grants: { '' => false } }, { other: true }].each do |body|
         expect { resource.update_member_credentials('user', body) }.to raise_error(Assinafy::ValidationError)
       end
+    end
+  end
+
+  describe 'document retention' do
+    let(:path) { "#{base_url}/accounts/acc/document-retention" }
+
+    it 'reads the workspace period with owner credentials' do
+      stub_request(:get, path).with(headers: { 'X-Api-Key' => 'test-key' })
+                              .to_return(api_envelope({ 'period' => 'P3M' }))
+
+      expect(resource.document_retention).to eq('period' => 'P3M')
+    end
+
+    it 'sends each permitted period and an explicit null to turn retention off' do
+      ['P3M', 'P6M', 'P12M', 'P24M', 'P60M', nil].each do |period|
+        body = { 'period' => period }
+        stub_request(:put, "#{base_url}/accounts/other/document-retention")
+          .with(body: body.to_json).to_return(api_envelope(body))
+
+        expect(resource.update_document_retention(period, 'other')).to eq(body)
+      end
+    end
+
+    it 'requires an explicit period and rejects invalid settings before a write' do
+      expect { resource.update_document_retention }.to raise_error(ArgumentError)
+      ['', 'P1Y', 'P4M', false, 12].each do |invalid|
+        expect { resource.update_document_retention(invalid) }.to raise_error(Assinafy::ValidationError)
+      end
+    end
+
+    it 'lists hidden documents with their erasure dates and pagination' do
+      row = { 'id' => 'doc', 'name' => nil, 'hidden_on' => '2027-01-08', 'erases_on' => '2027-02-07' }
+      stub_request(:get, "#{path}/hidden")
+        .with(query: { 'page' => '2', 'per-page' => '5' })
+        .to_return(json_response({ status: 200, data: [row] }, headers: { 'X-Pagination-Current-Page' => '2' }))
+
+      expect(resource.hidden_documents(page: 2, per_page: 5)).to eq(data: [row], meta: { current_page: 2 })
+    end
+
+    it 'validates the account, document and pagination before the request' do
+      expect { resource.document_retention('..') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.restore_hidden_document('a/b') }.to raise_error(Assinafy::ValidationError)
+      [{ page: 0 }, { per_page: false }, { sort: 'name' }, []].each do |params|
+        expect { resource.hidden_documents(params) }.to raise_error(Assinafy::ValidationError)
+      end
+    end
+
+    it 'restores a hidden document without a body' do
+      state = { 'kept' => true, 'deletes_on' => nil }
+      stub_request(:put, "#{path}/hidden/doc/restore").with(body: '').to_return(api_envelope(state))
+
+      expect(resource.restore_hidden_document('doc')).to eq(state)
+    end
+
+    it 'surfaces erasure as a 410 error' do
+      stub_request(:put, "#{path}/hidden/doc/restore")
+        .to_return(json_response({ status: 410, message: 'Erased' }, status: 410))
+
+      expect { resource.restore_hidden_document('doc') }
+        .to raise_error(Assinafy::ApiError) { |error| expect(error.status_code).to eq(410) }
     end
   end
 end

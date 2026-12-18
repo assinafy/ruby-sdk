@@ -9,6 +9,18 @@
 RSpec.describe Assinafy::Client, type: :coverage_matrix do
   let(:endpoints) do
     [
+      ['GET', '/accounts/{accountId}/document-retention',
+       'AccountResource#document_retention'],
+      ['PUT', '/accounts/{accountId}/document-retention',
+       'AccountResource#update_document_retention'],
+      ['GET', '/accounts/{accountId}/document-retention/hidden',
+       'AccountResource#hidden_documents'],
+      ['PUT', '/accounts/{accountId}/document-retention/hidden/{documentId}/restore',
+       'AccountResource#restore_hidden_document'],
+      ['GET', '/documents/{documentId}/retention',
+       'DocumentResource#retention'],
+      ['PUT', '/documents/{documentId}/retention/keep',
+       'DocumentResource#keep'],
       ['GET', '/documents/{documentId}/signer-capacities',
        'DocumentResource#signer_capacities'],
       ['GET', '/documents/{documentId}/notification-history',

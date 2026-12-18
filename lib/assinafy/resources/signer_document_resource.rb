@@ -103,6 +103,7 @@ module Assinafy
       #   #       "artifacts"  => { "original" => "https://...", "thumbnail" => "https://..." },
       #   #       "pages"      => [{ "id" => "...", "number" => 1, "height" => 1, "width" => 1,
       #   #                          "download_url" => "https://..." }],
+      #   #       "is_readable" => true,
       #   #       "is_closed"  => false
       #   #       # ... (see docs for full shape)
       #   #     }
@@ -120,7 +121,7 @@ module Assinafy
       end
 
       # List a signer's documents with the workspace credentials (API key or Bearer token)
-      # instead of the signer access code. Same response as {#list}.
+      # instead of the signer access code. Only the signer view includes is_readable.
       #
       # @param signer_id [String]
       # @param params    [Hash] documented `page`, `per_page` and `envelope_id` (only the members of this

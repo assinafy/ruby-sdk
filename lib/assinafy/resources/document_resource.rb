@@ -149,7 +149,7 @@ module Assinafy
       # without the heavier per-document detail returned by {#list}.
       #
       # @param query [String, nil] optional free-text search term; nil omits `search`
-      # @param params [Hash] extra query parameters (`status`, `page`, `per_page`, ...)
+      # @param params [Hash] filters and pagination, including expand: 'awaiting_certification'
       # @param account_id_override [String, nil]
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: {..} | nil }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -157,13 +157,14 @@ module Assinafy
       # @raise [Assinafy::ValidationError] on invalid required input
       # @see GET /accounts/{account_id}/documents/search
       # @example Search documents by name
-      #   # Request: GET /accounts/{account_id}/documents/search?search=contract
-      #   client.documents.search('contract')
+      #   # Request: GET /accounts/{account_id}/documents/search?search=contract&expand=awaiting_certification
+      #   client.documents.search('contract', expand: 'awaiting_certification')
       #
       #   # Response (unwrapped data payload):
       #   {
       #     data: [
       #       {
+      #         'awaiting_certification' => false,
       #         'id' => 'document-id-2',
       #         'account_id' => 'account-id',
       #         'template_id' => nil,
@@ -182,6 +183,7 @@ module Assinafy
       def search(query = nil, params = {}, account_id_override = nil)
         acc_id = account_id(account_id_override)
         filters = require_payload(params, 'Document search parameters').transform_keys(&:to_sym)
+        filters[:expand] = expansions(filters[:expand], %w[awaiting_certification])
         require_string(filters[:envelope_id], 'Envelope ID') unless filters[:envelope_id].nil?
         require_string(query, 'Search query') unless query.nil?
 
@@ -544,7 +546,35 @@ module Assinafy
         end
       end
 
-      # Permanently delete a document. Only allowed for "deletable" statuses. A document in
+      # Read the announced hiding date and exemption for a document. Requires an owner on an eligible plan.
+      # @param document_id [String] document ID
+      # @return [Hash] deletes_on (date or nil) and kept (boolean)
+      # @raise [Assinafy::ValidationError] on an invalid document ID
+      # @raise [Assinafy::ApiError] on an unsuccessful API response
+      # @raise [Assinafy::NetworkError] on transport or TLS failure
+      # @see GET /documents/{documentId}/retention
+      # @example Read a scheduled hiding (no body)
+      #   client.documents.retention('doc') # => { 'deletes_on' => '2027-01-08', 'kept' => false }
+      def retention(document_id)
+        path = "documents/#{require_id(document_id, 'Document ID')}/retention"
+        call('Failed to fetch document retention') { http_get(path) }
+      end
+
+      # Permanently exempt a document from retention and cancel any announced hiding. Idempotent.
+      # @param document_id [String] document ID
+      # @return [Hash] updated document retention status
+      # @raise [Assinafy::ValidationError] on an invalid document ID
+      # @raise [Assinafy::ApiError] on an unsuccessful API response
+      # @raise [Assinafy::NetworkError] on transport or TLS failure
+      # @see PUT /documents/{documentId}/retention/keep
+      # @example Keep a document (no body)
+      #   client.documents.keep('doc') # => { 'deletes_on' => nil, 'kept' => true }
+      def keep(document_id)
+        path = "documents/#{require_id(document_id, 'Document ID')}/retention/keep"
+        call('Failed to keep document') { http_put(path) }
+      end
+
+      # Delete a document from the workspace. Only allowed for "deletable" statuses. A document in
       # `pending_signature` or `pending_identity_review` is cancelled first, exactly as {#cancel} does;
       # use {#cancel} to stop signing and keep the document.
       # @param unassigned_only [Boolean] true prevents cancelling an assignment, even during concurrent creation
@@ -749,6 +779,7 @@ module Assinafy
       #     'completed_at' => '2023-01-27T19:27:44Z',
       #     'certificated_at' => '2023-01-27T19:27:45Z',
       #     'verified_at' => '2023-01-27T19:27:46Z',
+      #     'erased_at' => nil,
       #     'is_valid' => true,
       #     'message' => ''
       #   }

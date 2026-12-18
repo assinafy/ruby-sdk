@@ -214,6 +214,10 @@ Planos com contract tracking usam `client.contracts` para termos, família, adit
 Envie o `updated_at` lido como precondição de escrita; conflito concorrente responde `409`. Uma renovação repetível
 usa o `term` atual ou `end_date` posterior.
 
+Proprietários podem consultar `client.accounts.hidden_documents` e restaurar um documento antes da
+eliminação definitiva com `client.accounts.restore_hidden_document(id)`. Desativar a retenção não recupera
+documentos já ocultos. Veja [retenção e prazos](docs/GUIDE.md#document-retention).
+
 Falhas da API levantam `Assinafy::ApiError`; OAuth usa `OAuthError < ApiError`; entrada inválida usa
 `ValidationError`; transporte/TLS usa `NetworkError`. `ApiError#rate_limit` expõe limite/restante/reset e
 `#retry_after` o atraso de `429`; o SDK nunca repete automaticamente. Listagens paginadas devolvem

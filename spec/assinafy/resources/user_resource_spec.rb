@@ -57,6 +57,8 @@ RSpec.describe Assinafy::Resources::UserResource do
         ContractExpiring
         ContractExpired
         ContractRenewed
+        PlanLimitNear
+        PlanLimitReached
       ]
     end
 
@@ -64,7 +66,7 @@ RSpec.describe Assinafy::Resources::UserResource do
       preference_codes.to_h { |code| [code, true] }
     end
 
-    it 'pins the thirteen documented codes independently of the implementation constant' do
+    it 'pins the fifteen documented codes independently of the implementation constant' do
       expect(described_class::NOTIFICATION_PREFERENCE_CODES).to eq(preference_codes)
     end
 
@@ -141,5 +143,14 @@ RSpec.describe Assinafy::Resources::UserResource do
       end
       expect(a_request(:put, "#{base_url}/users/self/push-preferences")).not_to have_been_made
     end
+  end
+
+  it 'updates plan limit emails independently of push and workspace events' do
+    body = { 'PlanLimitNear' => false, 'PlanLimitReached' => true }
+    stub_request(:put, "#{base_url}/users/self/notification-preferences")
+      .with(body: body).to_return(api_envelope(body))
+
+    expect(resource.update_notification_preferences(body)).to eq(body)
+    expect { resource.update_push_preferences(body) }.to raise_error(Assinafy::ValidationError)
   end
 end

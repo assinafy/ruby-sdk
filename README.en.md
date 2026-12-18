@@ -277,6 +277,10 @@ Contract writes need a plan with contract tracking; pass the `updated_at` you re
 `409` instead of being overwritten. `cancel` moves a pending document to `rejected_by_user` and notifies its
 signers; documents of an open envelope are cancelled through the envelope.
 
+Owners can list hidden documents with `client.accounts.hidden_documents` and restore one before erasure
+with `client.accounts.restore_hidden_document(id)`. Disabling retention leaves previously hidden documents
+scheduled for erasure. See [document retention](docs/GUIDE.md#document-retention).
+
 ## Responses and errors
 
 Methods return the unwrapped `data` of the `{ status, message, data }` envelope. Paginated lists return

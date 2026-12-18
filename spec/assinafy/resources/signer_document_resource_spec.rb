@@ -123,9 +123,10 @@ RSpec.describe Assinafy::Resources::SignerDocumentResource do
         .with(query: hash_including('signer-access-code' => 'code', 'status' => 'pending_signature')) do |request|
           without_workspace_auth?(request)
         end
-        .to_return(api_envelope([]))
+        .to_return(api_envelope([{ 'id' => 'doc', 'is_readable' => false }]))
 
-      resource.list('signer-1', { status: 'pending_signature' }, signer_access_code: 'code')
+      result = resource.list('signer-1', { status: 'pending_signature' }, signer_access_code: 'code')
+      expect(result[:data].first.fetch('is_readable')).to be(false)
 
       expect(
         a_request(:get, "#{base_url}/signers/signer-1/documents")

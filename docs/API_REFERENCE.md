@@ -1,7 +1,7 @@
 # Assinafy Ruby SDK API Reference
 
-> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-17 from
-> `https://api.assinafy.com.br/v1/docs/openapi.json` (125 paths, 164 operations, 69 schemas).
+> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-18 from
+> `https://api.assinafy.com.br/v1/docs/openapi.json` (130 paths, 170 operations, 72 schemas).
 > `scripts/check_api_contract.rb` validates contract compatibility weekly. The four Authentication operations
 > (login and password management) are intentionally not wrapped: integrations
 > authenticate with an API key or an OAuth client created in the Assinafy app.
@@ -75,7 +75,7 @@ A signer access code always travels separately from workspace credentials.
 | POST | `/v1/accounts/{accountId}/documents/{documentId}/contract/terminate` | `ContractResource#terminate` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | optional; `application/json` object { `reason`: string or null (max length: 500); `updated_at`: string (format: date-time) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentContract`](#documentcontract) } |
 | GET | `/v1/accounts/{accountId}/documents` | `DocumentResource#list` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `status`: string<br>query `envelope_id`: string<br>query `method`: string (`"virtual"`, `"collect"`)<br>query `search`: string<br>query `tags`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document)> } |
 | POST | `/v1/accounts/{accountId}/documents` | `DocumentResource#upload` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string | required; `multipart/form-data` object { `file*`: string (format: binary); `team_id`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
-| GET | `/v1/accounts/{accountId}/documents/search` | `DocumentResource#search` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `search`: string<br>query `status`: string<br>query `envelope_id`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document)> } |
+| GET | `/v1/accounts/{accountId}/documents/search` | `DocumentResource#search` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `expand`: string (`"awaiting_certification"`)<br>query `search`: string<br>query `status`: string<br>query `envelope_id`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document)> } |
 | GET | `/v1/documents/statuses` | `DocumentResource#statuses` | `X-Api-Key` or OAuth (`documents:read`) | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentStatus`](#documentstatus)> } |
 | GET | `/v1/documents/{documentId}` | `DocumentResource#details` | `X-Api-Key` or OAuth (`documents:read`) or signer access code | path `documentId*`: string<br>query `expand`: Array<string (`"envelope_id"`, `"envelope"`)> | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
 | DELETE | `/v1/documents/{documentId}` | `DocumentResource#delete` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string<br>query `unassigned_only`: boolean | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
@@ -84,6 +84,12 @@ A signer access code always travels separately from workspace credentials.
 | GET | `/v1/documents/{documentId}/download/{artifactName}` | `DocumentResource#download` | `X-Api-Key` or OAuth (`documents:read`) or signer access code | path `documentId*`: string<br>path `artifactName*`: string (`"original"`, `"certificated"`, `"certificate-page"`, `"pades"`, `"bundle"`) | None | `200` `application/pdf` string (format: binary) |
 | GET | `/v1/documents/{documentSignatureHash}/verify` | `DocumentResource#verify` | Public | path `documentSignatureHash*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentVerification`](#documentverification) } |
 | PUT | `/v1/documents/{documentId}/team` | `DocumentResource#set_team` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `team_id*`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
+| GET | `/v1/accounts/{accountId}/document-retention` | `AccountResource#document_retention` | `X-Api-Key` | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentRetentionSetting`](#documentretentionsetting) } |
+| PUT | `/v1/accounts/{accountId}/document-retention` | `AccountResource#update_document_retention` | `X-Api-Key` | path `accountId*`: string | required; `application/json` [`DocumentRetentionSetting`](#documentretentionsetting) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentRetentionSetting`](#documentretentionsetting) } |
+| GET | `/v1/documents/{documentId}/retention` | `DocumentResource#retention` | `X-Api-Key` | path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentRetention`](#documentretention) } |
+| PUT | `/v1/documents/{documentId}/retention/keep` | `DocumentResource#keep` | `X-Api-Key` | path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentRetention`](#documentretention) } |
+| GET | `/v1/accounts/{accountId}/document-retention/hidden` | `AccountResource#hidden_documents` | `X-Api-Key` | path `accountId*`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 100) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`HiddenDocument`](#hiddendocument)> } |
+| PUT | `/v1/accounts/{accountId}/document-retention/hidden/{documentId}/restore` | `AccountResource#restore_hidden_document` | `X-Api-Key` | path `accountId*`: string<br>path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentRetention`](#documentretention) } |
 | GET | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#list_tags` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
 | PUT | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#replace_tags` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | required; `application/json` object { `tags`: Array<string> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
 | POST | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#append_tags` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | required; `application/json` object { `tags`: Array<string> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
@@ -160,7 +166,7 @@ A signer access code always travels separately from workspace credentials.
 | PUT | `/v1/signers/stop-reminders` | `SignerResource#stop_reminders` | signer access code | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | POST | `/v1/signature` | `SignerResource#upload_signature` | signer access code | query `type`: string<br>query `reuse`: boolean | required; `image/png` string (format: binary); `image/jpeg` string (format: binary) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | GET | `/v1/signature/{signatureType}` | `SignerResource#download_signature` | signer access code | path `signatureType*`: string | None | `200` `image/*` string (format: binary) |
-| GET | `/v1/signers/{signerId}/documents` | `SignerDocumentResource#list` | `X-Api-Key` or signer access code | path `signerId*`: string<br>query `envelope_id`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document)> } |
+| GET | `/v1/signers/{signerId}/documents` | `SignerDocumentResource#list` | `X-Api-Key` or signer access code | path `signerId*`: string<br>query `envelope_id`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document) plus object { `is_readable`: boolean }> } |
 | GET | `/v1/signers/{signerId}/documents/search` | `SignerDocumentResource#search` | `X-Api-Key` or signer access code | path `signerId*`: string<br>query `envelope_id`: string<br>query `search`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document)> } |
 | GET | `/v1/signers/{signerId}/documents/{documentId}/download/{artifactName}` | `SignerDocumentResource#download` | signer access code | path `signerId*`: string<br>path `documentId*`: string<br>path `artifactName*`: string (`"original"`) | None | `200` `application/pdf` string (format: binary) |
 | POST | `/v1/sign/certified-copy` | `SignerDocumentResource#send_certified_copy` | signer access code | None | optional; `application/json` object { `document_id`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `available`: boolean; `notification_method`: string (`"Email"`, `"Whatsapp"`); `resends_left`: integer or null; `sent_to`: string } } |
@@ -350,6 +356,14 @@ with commas. Matching documents carry every listed tag. Use names for `DocumentR
 and `#append_tags`. Unknown names can create new tags, including when a string looks like an ID.
 Use the returned tag ID with `DocumentResource#detach_tag`. Tag names are limited to 64 characters
 after whitespace normalization.
+
+### Document retention
+
+The [retention workflow](GUIDE.md#document-retention) requires an owner's API key. The hidden list
+accepts up to 100 rows per page and defaults to 20. Use `erases_on` to restore a document in time.
+Disabling the period leaves already hidden documents scheduled for erasure. Loss of plan eligibility
+pauses erasure until eligibility returns. Restoration and certified-copy operations can return 410
+after erasure. Hash verification retains the record and reports `erased_at`.
 
 ### Contract tracking
 
@@ -546,6 +560,9 @@ email preferences. `accounts.notification_policy` reads workspace event rules; o
 
 `documents.details/get(..., expand:)` accepts `envelope_id` and `envelope`; list/search accept `envelope_id`.
 `thumbnail` and `download_page` accept `artifact: 'certificated'` for signed renders, which must not be cached.
+Search with `expand: 'awaiting_certification'` to distinguish a fully signed document still marked
+`pending_signature` from one awaiting signatures. With a signer code, `signer_documents.list` includes
+`is_readable`. A false value means to open that document's own link to satisfy its identity check.
 Document activities accept sort/page/per_page; `activities` preserves the Array return, and `activities_page`
 returns pagination metadata. Envelope activities are always paginated.
 
@@ -662,7 +679,7 @@ The schema catalog below describes the published response objects and their nest
 
 ## Schema catalog
 
-All 69 published schemas are listed below. `*` marks required properties. Nested fields are listed with dot notation; links identify reusable schemas. Examples use placeholder contacts.
+All 72 published schemas are listed below. `*` marks required properties. Nested fields are listed with dot notation; links identify reusable schemas. Examples use placeholder contacts.
 
 ### Account
 
@@ -929,6 +946,7 @@ A document and its current lifecycle state.
 | `tags[].color` | string or null | 6-char hex without leading #. Example: `"ff8800"`. |
 | `assignment` | [`Assignment`](#assignment) or null | The document's assignment, or `null` before one is created. The server decides when it is included, whatever `expand` the request sends: the document list, `GET /v1/documents/{documentId}`, the signer's document list and document creation from a template always include it; `/documents/search` and the upload response never do. Only the rename response follows `?expand=assignment`. |
 | `pages` | Array<[`DocumentPage`](#documentpage)> | The document's pages. Included on the same responses as `assignment`, and also on the upload response. |
+| `awaiting_certification` | boolean | Only on `GET /v1/accounts/{accountId}/documents/search?expand=awaiting_certification`, not in other document lists or webhooks: whether everyone has signed and the document only waits to be certificated. Its `status` is still `pending_signature` then, and becomes `certificating` when the certification starts. Example: `false`. |
 | `envelope_id` | string or null | Only on `GET /v1/documents/{documentId}?expand=envelope_id` read by the workspace, not in document lists or webhooks, so their payloads keep their shape: the envelope this document is in, or `null` for a document sent on its own, taken out of its envelope, or whose envelope was deleted. Example: `null`. |
 | `envelope` | object or null { `id*`: string; `name*`: string } | Only on `GET /v1/documents/{documentId}?expand=envelope` read by the workspace and `GET /v1/sign?expand=envelope` or `GET /v1/signers/{signerId}/document?expand=envelope` read with the signer's code, not in document lists or webhooks: the envelope this document is in, or `null` for a document sent on its own, taken out of its envelope, or whose envelope was deleted. The signer's reads name the envelope their code belongs to even when the code's own document was taken out, since the code still reaches the rest. |
 | `envelope.id` * | string |  Example: `"id-example"`. |
@@ -1066,6 +1084,23 @@ Documents sent together to the same signers. Each document keeps its own assignm
 | `width` | integer |  Example: `1275`. |
 | `download_url` | string |  Example: `"https://api.assinafy.com.br/v1/documents/doc1/pages/1a/download"`. |
 
+### DocumentRetention
+
+Where a document stands under its workspace's retention period.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `deletes_on` * | string or null (format: date) | The day the document is hidden, as its owners were told by e-mail seven days before; it is erased thirty days later. `null` while no hiding is announced for it. Example: `"2027-01-08"`. |
+| `kept` * | boolean | An owner chose to keep it: it is never hidden or erased for retention. Example: `false`. |
+
+### DocumentRetentionSetting
+
+How long the workspace keeps its finished documents before hiding and then erasing them, set by its owners.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `period` * | string or null (`"P3M"`, `"P6M"`, `"P12M"`, `"P24M"`, `"P60M"`) | An ISO 8601 period in months: 3, 6, 12, 24 or 60 months; anything else answers `400`. `null`, as every workspace starts, keeps them. Example: `"P12M"`. |
+
 ### DocumentStatsRow
 
 One period of the document-funnel KPI series. `period` is `YYYY-MM` (monthly) or `YYYY-MM-DD` (daily); series are zero-filled, no gaps. Signature requests come with two independent breakdowns: the `signature_requests_notification_*` counters split them by the channels the signer was notified on — a signer reached on more than one channel counts once per channel, so these add up to at least `signature_requests` — while the `signature_requests_verification_*` counters split them by how the signer's identity is verified, and each request has exactly one verification method.
@@ -1109,7 +1144,8 @@ The verification result for a document looked up by signature hash. When not ver
 | `certificated_at` | string or null (format: date-time) | When certification was first recorded by the document_ready event. Null when no certification event is available, including some historical documents. Example: `"2023-01-27T19:27:45Z"`. |
 | `verified_at` | string (format: date-time) | When this check ran (the time of the request). It says nothing about when the document was signed or certified. Example: `"2023-01-27T19:27:46Z"`. |
 | `is_valid` | boolean |  Example: `true`. |
-| `message` | string | Reason when not valid. Example: `""`. |
+| `message` | string | Reason when not valid; for a document its workspace's retention erased, that it is authentic, when it was signed and when it was erased. Example: `""`. |
+| `erased_at` | string or null (format: date-time) | When the workspace's retention period erased the document: its files, names and signers are gone, and only its hashes and dates remain. `null` otherwise. Example: `null`. |
 
 ### EmbedOrigin
 
@@ -1279,6 +1315,17 @@ A per-field result from a multi-field validation.
 | `success` | boolean |  Example: `false`. |
 | `error_message` | string |  Example: `"Invalid CPF."`. |
 
+### HiddenDocument
+
+A document the workspace's retention period hid and has not erased yet.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `id` * | string |  Example: `"id-example"`. |
+| `name` * | string or null | Its name; `null` only for a document stored without one. Example: `"Contrato.pdf"`. |
+| `hidden_on` * | string (format: date) | The day it was hidden. Example: `"2027-01-08"`. |
+| `erases_on` * | string (format: date) | The day it is erased, thirty days later, while the workspace is on a plan with its own retention period (off it, the erasure waits for the plan); an owner can restore it until then. Example: `"2027-02-07"`. |
+
 ### MfaChallenge
 
 The user has two-factor authentication on: no access token yet. The login completes with `mfa_token` and a code from a second factor.
@@ -1314,7 +1361,7 @@ The workspace's notification rules, set by its owners.
 
 ### NotificationPolicyEvents
 
-Every e-mail and push alert, keyed by notification type. `false` means the workspace never sends it. New keys may be added.
+Every e-mail and push alert, keyed by notification type, but the plan's usage notices (`PlanLimitNear`, `PlanLimitReached`), which each owner switches for themselves (Get my notification preferences). `false` means the workspace never sends it. New keys may be added.
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -1337,7 +1384,7 @@ Every e-mail and push alert, keyed by notification type. `false` means the works
 
 ### NotificationPreferences
 
-Owner-facing document notifications, keyed by notification type. `true` means the e-mail is sent.
+Owner-facing e-mails, keyed by notification type: about documents, and about the plan of the workspaces the user owns. `true` means the e-mail is sent.
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -1354,6 +1401,8 @@ Owner-facing document notifications, keyed by notification type. `true` means th
 | `ContractExpiring` | boolean | A tracked contract ends in 45 or in 30 days. Example: `true`. |
 | `ContractExpired` | boolean | A tracked contract ended without renewal. Example: `true`. |
 | `ContractRenewed` | boolean | A tracked contract was auto-renewed into its next term. Example: `true`. |
+| `PlanLimitNear` | boolean | A Free workspace the user owns used most of its month's documents. Sent once a month, by its sends, to each of its owners. Example: `true`. |
+| `PlanLimitReached` | boolean | A Free workspace the user owns spent its month's last document. Sent once a month, by its sends, to each of its owners. Example: `true`. |
 
 ### OAuthRevokeRequest
 
@@ -1505,7 +1554,7 @@ The current signer, as returned by `GET /v1/signers/self`. Extends Signer with t
 
 ### SigningDocument
 
-The document as its signer reads it with the access code: the document with `current_signer`, `is_signer_access_closed` and `certified_copy`. Once the code is closed, only `id`, `name`, `status` and these three, and `envelope` when asked for.
+The document as its signer reads it with the access code: the document with `current_signer`, `is_signer_access_closed` and `certified_copy`. Once the code is closed, only `id`, `name`, `status` and these three, and `envelope` when asked for. A document its workspace's retention period erased reads with an empty `name`.
 
 | Property | Type | Description |
 | --- | --- | --- |

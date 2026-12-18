@@ -6,7 +6,7 @@ module Assinafy
     #
     # See https://api.assinafy.com.br/v1/docs for the User Object.
     class UserResource < BaseResource
-      NOTIFICATION_PREFERENCE_CODES = %w[
+      DOCUMENT_EMAIL_CODES = %w[
         DocumentCompleted
         SignerDeclined
         DocumentCancelled
@@ -21,6 +21,8 @@ module Assinafy
         ContractExpired
         ContractRenewed
       ].freeze
+
+      NOTIFICATION_PREFERENCE_CODES = (DOCUMENT_EMAIL_CODES + %w[PlanLimitNear PlanLimitReached]).freeze
 
       PUSH_PREFERENCE_CODES = %w[
         SignerViewed SignerSigned DocumentCompleted SignerDeclined DocumentAboutToExpire
@@ -112,11 +114,11 @@ module Assinafy
         end
       end
 
-      # Fetch all owner-facing document and contract email preferences. All thirteen keys are
+      # Fetch all owner-facing document, contract and plan email preferences. All fifteen keys are
       # returned and default to true. Account and security email is not
       # configurable through this endpoint.
       #
-      # @return [Hash{String=>Boolean}] all thirteen documented preference codes
+      # @return [Hash{String=>Boolean}] all fifteen documented preference codes
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
@@ -139,7 +141,9 @@ module Assinafy
       #     'ContractRenewalNotice' => true,
       #     'ContractExpiring' => true,
       #     'ContractExpired' => true,
-      #     'ContractRenewed' => true
+      #     'ContractRenewed' => true,
+      #     'PlanLimitNear' => true,
+      #     'PlanLimitReached' => true
       #   }
       def notification_preferences
         call('Failed to fetch notification preferences') do
@@ -147,10 +151,10 @@ module Assinafy
         end
       end
 
-      # Merge selected owner-facing document and contract email preferences.
+      # Merge selected owner-facing document, contract and plan email preferences.
       #
       # Omitted keys keep their current values. The API returns the full
-      # thirteen-key map shown by {#notification_preferences}.
+      # fifteen-key map shown by {#notification_preferences}.
       #
       # @param preferences [Hash{String,Symbol=>Boolean}] non-empty partial map
       # @return [Hash{String=>Boolean}] the full updated map
@@ -179,7 +183,9 @@ module Assinafy
       #     'ContractRenewalNotice' => true,
       #     'ContractExpiring' => true,
       #     'ContractExpired' => true,
-      #     'ContractRenewed' => true
+      #     'ContractRenewed' => true,
+      #     'PlanLimitNear' => true,
+      #     'PlanLimitReached' => true
       #   }
       def update_notification_preferences(preferences)
         require_preferences(preferences, NOTIFICATION_PREFERENCE_CODES)
