@@ -370,6 +370,12 @@ module Assinafy
       def start_identity_verification: (consent: bool, signer_access_code: String) -> api_object
       def accept_terms: (signer_access_code: String) -> api_object?
       def stop_reminders: (signer_access_code: String) -> Array[untyped]
+      def workflow: (signer_access_code: String) -> api_object
+      def approve: (signer_access_code: String, ?scrolled_to_end: bool?) -> untyped
+      def handoff: (
+        signer_access_code: String, document_ids: Array[String], full_name: String, reason: String,
+        ?email: String?, ?whatsapp_phone_number: String?
+      ) -> untyped
       def verify_email: (verification_code: String, signer_access_code: String) -> Array[untyped]?
       def confirm_data: (String document_id, params payload, signer_access_code: String) -> Array[untyped]?
       def upload_signature: (
@@ -425,6 +431,11 @@ module Assinafy
       def list: (?params params, ?String? account_id_override) -> list_result
       def create: (String document_id, params payload) -> api_object
       def estimate_cost: (String document_id, params payload) -> api_object
+      def replacement_preview: (String document_id, String signer_id) -> api_object
+      def replace_signer: (
+        String document_id, String signer_id, document_ids: Array[String], replacement_signer_id: String,
+        reason: String, ?max_total_credits: Numeric | String | nil
+      ) -> untyped
       def reset_expiration: (String document_id, String assignment_id, String | Integer | nil expires_at) -> api_object
       def resend_notification: (String document_id, String assignment_id, String signer_id) -> api_object
       def estimate_resend_cost: (String document_id, String assignment_id, String signer_id) -> api_object
@@ -570,6 +581,8 @@ module Assinafy
       ?copy_receivers: Array[String]?,
       ?reminder: String?,
       ?require_scroll_to_end: bool?,
+      ?approvers: Array[params]?,
+      ?allow_handoff: bool?,
       ?account_id: String?,
       ?max_total_credits: Numeric | String | nil
     ) -> workflow_result

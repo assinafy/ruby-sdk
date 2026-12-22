@@ -9,7 +9,7 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
   end
 
   it 'creates with a per-request idempotency header and preserves a zero credit ceiling' do
-    request_payload = payload.merge(reminder: 'daily', max_total_credits: 0)
+    request_payload = payload.merge(reminder: 'daily', max_total_credits: 0, allow_handoff: false)
     request = stub_request(:post, base_url)
               .with(body:    request_payload.to_json,
                     headers: { 'X-Api-Key' => 'test-key', 'Idempotency-Key' => 'once' })
@@ -21,9 +21,15 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
 
   it 'estimates the same payload without creating an envelope' do
     cost = { 'total_credits' => 1.5, 'has_sufficient_resources' => true }
-    with_reminder = payload.merge(reminder: 'weekly', signers: [{ id: 'signer', sign_as: 'Witness' }])
+    with_reminder = payload.merge(reminder: 'weekly', allow_handoff: true,
+                                  signers: [{ id: 'signer', sign_as: 'Witness' }])
     stub_request(:post, "#{base_url}/estimate-cost").with(body: with_reminder.to_json).to_return(api_envelope(cost))
     expect(resource.estimate_cost(with_reminder)).to eq(cost)
+  end
+
+  it 'rejects non-boolean handoff settings before sending an envelope' do
+    expect { resource.create(payload.merge(allow_handoff: 'false')) }
+      .to raise_error(Assinafy::ValidationError, /allow_handoff/)
   end
 
   it 'lists paginated envelopes with the workspace override and filters' do
@@ -158,6 +164,7 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
   it 'schedules the same envelope payload without an idempotency header' do
     time = (Time.now + 7200).utc.iso8601
     payload[:reminder] = 'daily'
+    payload[:allow_handoff] = false
     request = stub_request(:post, base_url.sub('/envelopes', '/scheduled-sends'))
               .with(body: payload.merge(send_at: time).to_json) do |req|
                 !req.headers.key?('Idempotency-Key') && req.headers['X-Api-Key'] == 'test-key'

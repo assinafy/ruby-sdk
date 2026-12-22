@@ -1,7 +1,7 @@
 # Assinafy Ruby SDK API Reference
 
-> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-18 from
-> `https://api.assinafy.com.br/v1/docs/openapi.json` (130 paths, 170 operations, 72 schemas).
+> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-22 from
+> `https://api.assinafy.com.br/v1/docs/openapi.json` (134 paths, 175 operations, 72 schemas).
 > `scripts/check_api_contract.rb` validates contract compatibility weekly. The four Authentication operations
 > (login and password management) are intentionally not wrapped: integrations
 > authenticate with an API key or an OAuth client created in the Assinafy app.
@@ -56,8 +56,8 @@ A signer access code always travels separately from workspace credentials.
 | POST | `/v1/accounts` | `AccountResource#create` | `X-Api-Key` | None | required; `application/json` object { `name*`: string; `notification_sender_type`: string (`"User"`, `"Account"`) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Account`](#account) } |
 | GET | `/v1/documents/{documentId}/activities` | `DocumentResource#activities` | `X-Api-Key` or OAuth (`documents:read`) | path `documentId*`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentActivity`](#documentactivity)> } |
 | GET | `/v1/assignments` | `AssignmentResource#list` | `X-Api-Key` or OAuth (`documents:read`) | query `accountId`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Assignment`](#assignment)> } |
-| POST | `/v1/documents/{documentId}/assignments` | `AssignmentResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `method`: string (`"virtual"`, `"collect"`); `signers`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `embedded`: boolean; `step`: integer (min: 1); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }>; `entries`: Array<object { `page_id*`: string; `fields*`: Array<object { `signer_id*`: string; `field_id*`: string; `display_settings*`: [`DisplaySettings`](#displaysettings); `sign_as`: string (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }> }>; `message`: string; `expires_at`: string or integer or null; `copy_receiver_ids`: Array<string>; `reminder`: string or null (`"daily"`, `"weekly"`); `require_scroll_to_end`: boolean or null; `max_total_credits`: number or null (min: 0) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
-| POST | `/v1/documents/{documentId}/assignments/estimate-cost` | `AssignmentResource#estimate_cost` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `method`: string (`"virtual"`, `"collect"`); `signers`: Array<object { `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`); `step`: integer (min: 1); `embedded`: boolean; `id`: string; `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> }>; `entries`: Array<object> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
+| POST | `/v1/documents/{documentId}/assignments` | `AssignmentResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `allow_handoff`: boolean; `approvers`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`) }>; `method`: string (`"virtual"`, `"collect"`); `signers`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `embedded`: boolean; `step`: integer (min: 1); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }>; `entries`: Array<object { `page_id*`: string; `fields*`: Array<object { `signer_id*`: string; `field_id*`: string; `display_settings*`: [`DisplaySettings`](#displaysettings); `sign_as`: string (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }> }>; `message`: string; `expires_at`: string or integer or null; `copy_receiver_ids`: Array<string>; `reminder`: string or null (`"daily"`, `"weekly"`); `require_scroll_to_end`: boolean or null; `max_total_credits`: number or null (min: 0) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
+| POST | `/v1/documents/{documentId}/assignments/estimate-cost` | `AssignmentResource#estimate_cost` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `allow_handoff`: boolean; `approvers`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`) }>; `method`: string (`"virtual"`, `"collect"`); `signers`: Array<object { `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`); `step`: integer (min: 1); `embedded`: boolean; `id`: string; `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> }>; `entries`: Array<object> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
 | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` | `AssignmentResource#resend_notification` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `is_sent`: boolean; `document_id`: string; `signer_id`: string } } |
 | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost` | `AssignmentResource#estimate_resend_cost` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`ResendCostEstimate`](#resendcostestimate) } |
 | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/reset-expiration` | `AssignmentResource#reset_expiration` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string<br>path `assignmentId*`: string | required; `application/json` object { `expires_at*`: string or integer or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
@@ -173,6 +173,11 @@ A signer access code always travels separately from workspace credentials.
 | GET | `/v1/signers/downloads/{token}` | `SignerDocumentResource#download_certified_copy` | Download token | path `token*`: string (pattern: `^[a-f0-9]{64}$`) | None | `200` `application/pdf` string (format: binary) |
 | GET | `/v1/signers/downloads/{token}/pades` | `SignerDocumentResource#download_certified_copy` | Download token | path `token*`: string (pattern: `^[a-f0-9]{64}$`) | None | `200` `application/pdf` string (format: binary) |
 | POST | `/v1/signers/downloads/{token}/resend` | `SignerDocumentResource#resend_certified_copy` | Download token | path `token*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `available`: boolean; `notification_method`: string (`"Email"`, `"Whatsapp"`); `resends_left`: integer or null; `sent_to`: string } } |
+| GET | `/v1/signers/workflow` | `SignerResource#workflow` | signer access code | None | None | `200` Role signer or approver. A null handoff means transfer is unavailable. |
+| POST | `/v1/signers/handoff` | `SignerResource#handoff` | signer access code | None | required; `application/json` object { `document_ids*`: Array<string>; `full_name*`: string; `reason*`: string (max length: 255); `email`: string; `whatsapp_phone_number`: string } | `200` Transferred. The old pending links have expired. |
+| POST | `/v1/signers/approve` | `SignerResource#approve` | signer access code | None | optional; `application/json` object { `scrolled_to_end`: boolean } | `200` The review is recorded. |
+| GET | `/v1/documents/{documentId}/signers/{signerId}/replacement` | `AssignmentResource#replacement_preview` | `X-Api-Key` or bearer token | path `documentId*`: string<br>path `signerId*`: string | None | `200` Pending documents in order, required channels and credits. |
+| POST | `/v1/documents/{documentId}/signers/{signerId}/replacement` | `AssignmentResource#replace_signer` | `X-Api-Key` or bearer token | path `documentId*`: string<br>path `signerId*`: string | required; `application/json` object { `document_ids*`: Array<string>; `signer_id*`: string; `reason*`: string (max length: 255); `max_total_credits`: number } | `200` Replaced. Existing signatures and fields are preserved. |
 | GET | `/v1/accounts/{accountId}/stats` | `AccountResource#stats` | `X-Api-Key` or OAuth (`account:read`) | path `accountId*`: string<br>query `granularity`: string (`"monthly"`, `"daily"`)<br>query `month`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentStatsRow`](#documentstatsrow)> } |
 | GET | `/v1/users/self/stats` | `UserResource#stats` | `X-Api-Key` | query `granularity`: string (`"monthly"`, `"daily"`)<br>query `month`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentStatsRow`](#documentstatsrow)> } |
 | GET | `/v1/accounts/{accountId}/tags` | `TagResource#list` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `search`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
@@ -305,6 +310,25 @@ Pass an explicit `nil` to clear a deadline on reset.
 accepts `daily` or `weekly`. The Ruby `copy_receivers:` option is translated to `copy_receiver_ids` on the wire.
 `AssignmentResource.build_payload` rejects other shapes locally, so `Client#upload_and_request_signatures`
 fails before it uploads a document or creates signers.
+
+### Approval, handoff and replacement
+
+Include `approvers` and `allow_handoff` in both assignment estimation and creation. Scheduled sends
+reuse the creation payload. Envelopes accept `allow_handoff` at the top level. An approver has an
+`id` and optional `verification_method` (`Email` or `Whatsapp`). Every approver must approve before step
+one. An approver rejects with `assignments.decline`. See [the full flow](GUIDE.md#approvals-and-recipient-changes).
+
+The three participant calls require a verified `signer-access-code` in the query. Before email verification
+they can return `400 EmailVerificationRequired`. A closed code returns `410`. The approval body carries
+`scrolled_to_end` when explicitly supplied. For handoff, provide a name and the email or WhatsApp number
+required by the original invitation. A null `handoff` in the workflow means transfer is unavailable.
+
+The two workspace calls use the current signer's ID in the path. For a replacement,
+`replacement_signer_id:` becomes `signer_id` in the request body. Both transfers require the ordered
+`document_ids` and a reason of up to 255 characters. A `409` can indicate a changed list or recipient.
+Fetch the current state before requesting confirmation again. A `403 PlanRestricted` means the plan
+does not include the operation. These five operations publish success descriptions without JSON
+schemas. The SDK preserves the unwrapped data returned by the service.
 
 ### Base URL
 
@@ -660,7 +684,7 @@ return-value, and usage details.
 | `Assinafy::ApiError.new`, `.from_response`, `#status_code`, `#response_data`, `#error_name`, `#error_code`, `#rate_limit`, `#retry_after` | Construct/read an API response error, including its rate-limit headers. | [`errors.rb`](../lib/assinafy/errors.rb) |
 | `Assinafy::ValidationError.new`, `#errors`; `Assinafy::NetworkError` | Represent caller-side validation and transport failures. | [`errors.rb`](../lib/assinafy/errors.rb) |
 | `Assinafy::OAuthError.new`, `.from_response`, `#error`, `#error_description` | Represent an OAuth endpoint failure; subclasses `ApiError`, so existing rescue clauses keep working. | [`errors.rb`](../lib/assinafy/errors.rb) |
-| `Assinafy::OAuth.generate_code_verifier`, `.code_challenge`, `.generate_state`, `.normalize_scope`, `.validate_code_verifier!`, `.authorization_url` | Build the PKCE pair, CSRF state, and authorization URL for the browser half of the OAuth flow. No network request. | [`oauth.rb`](../lib/assinafy/oauth.rb) |
+| `Assinafy::OAuth.generate_code_verifier`, `.code_challenge`, `.generate_state`, `.normalize_scope`, `.validate_code_verifier!`, `.https_uri!`, `.authorization_url` | Build the PKCE pair, CSRF state, and authorization URL for the browser half of the OAuth flow. Validate HTTPS endpoints locally. | [`oauth.rb`](../lib/assinafy/oauth.rb) |
 | `Assinafy::OAuth::AUTHORIZATION_SERVER`, `::AUTHORIZATION_SERVER_METADATA_URL`, `::AUTHORIZATION_ENDPOINT`, `::CODE_CHALLENGE_METHOD`, `::SCOPES` | Published authorization-server endpoints and scopes. | [`oauth.rb`](../lib/assinafy/oauth.rb) |
 | `AssignmentResource::VERIFICATION_METHODS`, `::HOSTED_VERIFICATION_METHODS`, `::NOTIFICATION_METHODS` | The signer verification (`Email`, `Whatsapp`, `DigitalCertificate`, `IdDocumentFaceMatchBasic`) and notification (`Email`, `Whatsapp`) enums, validated locally by `build_payload`. | [`assignment_resource.rb`](../lib/assinafy/resources/assignment_resource.rb) |
 | `Assinafy::Utils.handle_assinafy_response`, `.clean_params`, `.query_params`, `.body_params`, `.require_email`, `.require_expiration`, `.require_credit_ceiling` | Internal public helpers used by resources for envelope and parameter normalization; applications should prefer resource methods. | [`utils.rb`](../lib/assinafy/utils.rb) |
@@ -676,6 +700,50 @@ before scheduling; callers normally use `assignments.schedule` or `envelopes.sch
 
 The resource methods linked above include request and response examples in their YARD documentation.
 The schema catalog below describes the published response objects and their nested properties.
+
+### Local inputs and return values
+
+These helpers run locally. Setting configuration values affects clients built from the updated configuration.
+
+```ruby
+config = Assinafy::Configuration.new
+config.base_url = 'https://api.assinafy.com.br/v1/'
+config.timeout = '45'
+[config.base_url, config.timeout] # => ["https://api.assinafy.com.br/v1", 45]
+
+verifier = Assinafy::OAuth.generate_code_verifier
+Assinafy::OAuth.validate_code_verifier!(verifier) == verifier # => true
+Assinafy::OAuth.https_uri!('https://app.example.com/callback', 'redirect_uri').host # => "app.example.com"
+
+Assinafy::Utils.clean_params(active: false, name: nil) # => { active: false }
+Assinafy::Utils.query_params(per_page: 5)              # => { "per-page" => 5 }
+Assinafy::Utils.body_params(verification_code: '123456') # => { "verification-code" => "123456" }
+Assinafy::Utils.handle_assinafy_response('status' => 200, 'data' => { 'id' => 'doc' })
+# => { "id" => "doc" }
+
+body = { 'status' => 409, 'code' => 'ContractChanged', 'message' => 'Read the current terms' }
+error = Assinafy::ApiError.from_response(409, body)
+[error.status_code, error.error_code] # => [409, "ContractChanged"]
+oauth_error = Assinafy::OAuthError.from_response(400, 'error' => 'invalid_grant')
+oauth_error.error # => "invalid_grant"
+Assinafy::ValidationError.new('Invalid step', { step: 0 }).errors # => { step: 0 }
+Assinafy::Error.new('Processing failed', { document_id: 'doc' }).context # => { document_id: "doc" }
+```
+
+For [signed webhook deliveries](GUIDE.md#7-receive-webhooks), authenticate the raw bytes before parsing.
+Use a separate verifier for a gateway that supplies its own hex signature.
+
+```ruby
+verifier = Assinafy::Support::WebhookVerifier.new(endpoint_secret)
+raise 'Invalid delivery' unless verifier.verify_delivery(raw_body, headers)
+event = verifier.extract_event(raw_body)
+# For a document_uploaded event with no extra parameters
+verifier.event_type(event)           # => "document_uploaded"
+verifier.event_payload(event)        # => nil
+verifier.event_object(event)['type'] # => "Document"
+verifier.event_subject(event)['type'] # => "User" for an upload by a user
+verifier.event_data(event)           # => the document when payload is nil
+```
 
 ## Schema catalog
 
@@ -876,7 +944,7 @@ A document or credit balance for the current billing cycle.
 | --- | --- | --- |
 | `balance` | number or null | Remaining quantity; null for unlimited. Example: `100`. |
 | `limit` | number or null | Allowance per cycle/pool; null when not cycle-limited or unlimited. Example: `100`. |
-| `spent` | number | Quantity consumed in the current cycle. Example: `0`. |
+| `spent` | number | Quantity consumed in the current cycle. Credits: documents past the plan's, notifications, digital certificate signatures and identity document verifications. Example: `0`. |
 
 ### CostEstimate
 
@@ -957,7 +1025,7 @@ A document and its current lifecycle state.
 
 ### DocumentActivity
 
-A document activity/audit event.
+A document activity event.
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -1213,6 +1281,7 @@ An envelope as sent: on creation, and to estimate what creating it would cost.
 | `name` * | string (min length: 1) (max length: 255) | What the invitation calls what is being signed, in place of a document's name. `<` is refused (`400`). Example: `"Contrato de prestação de serviços"`. |
 | `message` | string or null | Optional message sent to every signer; their invitation adds the names of the documents they are on. Example: `"Segue o contrato e seus anexos."`. |
 | `max_total_credits` | number (min: 0) | Optional ceiling on what this request may spend, as on an assignment: refused with `409` and code `CreditCeilingExceeded`, nothing created or charged, when the envelope's total credits are above it. A value that is not a number of credits, zero or more, answers `400`; numeric text counts, as a form-encoded body sends it. The estimate ignores it. Example: `1.5`. |
+| `allow_handoff` | boolean | Paid plans only. A verified Email or Whatsapp signer can transfer all remaining eligible documents in the envelope once. One invitation is charged at the original channel price. |
 | `reminder` | string or null (`"daily"`, `"weekly"`) | Automatic e-mail reminders, as on an assignment, for the whole envelope: each signer gets one for all their documents of it still to sign, from their invitation, and stopping them stops the envelope's. A document added later takes the envelope's. Left out or `null`, none; anything else answers `400`, and any on the free plan `403` (`PlanRestricted`). The estimate checks it and prices nothing for it. Example: `"weekly"`. |
 | `signers` * | Array<object { `id*`: string (min length: 1); `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `embedded`: boolean; `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }> (min items: 1) (max items: 20) | Every signer of the envelope, once, by id: up to 20. They all sign at once: an envelope takes no `step`. |
 | `signers[].id` * | string (min length: 1) | An existing signer's ID. Example: `"id-example"`. |
@@ -1578,6 +1647,7 @@ The document as its signer reads it with the access code: the document with `cur
 | `tags[].color` | string or null | 6-char hex without leading #. Example: `"ff8800"`. |
 | `assignment` | [`Assignment`](#assignment) or null | The document's assignment, or `null` before one is created. The server decides when it is included, whatever `expand` the request sends: the document list, `GET /v1/documents/{documentId}`, the signer's document list and document creation from a template always include it; `/documents/search` and the upload response never do. Only the rename response follows `?expand=assignment`. |
 | `pages` | Array<[`DocumentPage`](#documentpage)> | The document's pages. Included on the same responses as `assignment`, and also on the upload response. |
+| `awaiting_certification` | boolean | Only on `GET /v1/accounts/{accountId}/documents/search?expand=awaiting_certification`, not in other document lists or webhooks: whether everyone has signed and the document only waits to be certificated. Its `status` is still `pending_signature` then, and becomes `certificating` when the certification starts. |
 | `envelope_id` | string or null | Only on `GET /v1/documents/{documentId}?expand=envelope_id` read by the workspace, not in document lists or webhooks, so their payloads keep their shape: the envelope this document is in, or `null` for a document sent on its own, taken out of its envelope, or whose envelope was deleted. Example: `null`. |
 | `envelope` | object or null { `id*`: string; `name*`: string } | Only on `GET /v1/documents/{documentId}?expand=envelope` read by the workspace and `GET /v1/sign?expand=envelope` or `GET /v1/signers/{signerId}/document?expand=envelope` read with the signer's code, not in document lists or webhooks: the envelope this document is in, or `null` for a document sent on its own, taken out of its envelope, or whose envelope was deleted. The signer's reads name the envelope their code belongs to even when the code's own document was taken out, since the code still reaches the rest. |
 | `envelope.id` * | string |  Example: `"id-example"`. |
@@ -1600,7 +1670,7 @@ The document as its signer reads it with the access code: the document with `cur
 | `is_signer_access_closed` * | boolean | Whether the code is closed. Example: `false`. |
 | `require_scroll_to_end` | boolean | Only on `GET /v1/sign` with `?expand=require_scroll_to_end`, while the code is open: whether the document was sent with `require_scroll_to_end`. When `true`, the page holds the signing action until the signer has scrolled the document to its end, then signs with `?scrolled_to_end=true`. Example: `false`. |
 | `certified_copy` * | object { `available*`: boolean; `notification_method*`: string or null (`"Email"`, `"Whatsapp"`); `resends_left*`: integer or null } | Whether the signer can ask for the certified copy again (`POST /v1/sign/certified-copy`). |
-| `certified_copy.available` * | boolean |  Example: `false`. |
+| `certified_copy.available` * | boolean | Whether it can be asked for; never once its workspace's retention period erases the document. Example: `false`. |
 | `certified_copy.notification_method` * | string or null (`"Email"`, `"Whatsapp"`) | The channel it goes on; `null` when there is none. Example: `"Email"`. |
 | `certified_copy.resends_left` * | integer or null | WhatsApp re-sends left; `null` for e-mail. Example: `null`. |
 

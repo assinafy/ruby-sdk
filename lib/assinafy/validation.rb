@@ -73,6 +73,13 @@ module Assinafy
       raise ValidationError.new("#{name} must be a non-empty Array")
     end
 
+    def unique_ids!(ids, label)
+      require_array(ids, label).each { |id| require_id(id, label) }
+      raise ValidationError.new("#{label} must not contain duplicates") unless ids.uniq == ids
+
+      ids
+    end
+
     def require_one_of(value, allowed, name)
       return value if allowed.include?(value)
 

@@ -284,16 +284,16 @@ the missing side is inferred from the other, and when both are omitted both defa
 ### 4. Estimate the cost
 
 ```ruby
-estimate = client.assignments.estimate_cost(
-  document.fetch('id'),
+request = {
+  method: 'virtual',
   signers: [
-    { verification_method: 'Email' },
-    { verification_method: 'DigitalCertificate', notification_methods: ['Whatsapp'] }
+    { id: signer.fetch('id'), verification_method: 'Email', notification_methods: ['Email'], step: 1 },
+    { id: cert_signer.fetch('id'), verification_method: 'DigitalCertificate', notification_methods: ['Email'], step: 2 }
   ]
-)
-estimate['total_credits']            # => 0.95
-estimate['breakdown']                # [{ 'code' => ..., 'quantity' => ..., 'unit_cost' => ..., 'cost' => ... }]
-estimate['has_sufficient_resources'] # => true
+}
+estimate = client.assignments.estimate_cost(document.fetch('id'), request)
+raise 'Insufficient resources' unless estimate.fetch('has_sufficient_resources')
+request[:max_total_credits] = estimate.fetch('total_credits')
 ```
 
 Estimates accept signers described by method alone, without an `id`.
@@ -301,17 +301,9 @@ Estimates accept signers described by method alone, without an `id`.
 ### 5. Create the assignment
 
 ```ruby
-assignment = client.assignments.create(
-  document.fetch('id'),
-  method:     'virtual',
-  signers:    [
-    { id: signer.fetch('id'),      verification_method: 'Email', notification_methods: ['Email'], step: 1 },
-    { id: cert_signer.fetch('id'), verification_method: 'DigitalCertificate', notification_methods: ['Email'], step: 2 }
-  ],
-  message:    'Please review and sign.',
-  expires_at: '2099-12-31T23:59:00Z',
-  reminder:   'weekly'
-)
+request[:message] = 'Please review and sign.'
+request[:expires_at] = (Time.now + 7 * 86_400).utc.iso8601
+assignment = client.assignments.create(document.fetch('id'), request)
 assignment['signing_urls'] # => [{ 'signer_id' => 'signer-id', 'url' => 'https://.../sign/...' }, ...]
 ```
 
@@ -373,7 +365,7 @@ result = client.upload_and_request_signatures(
   max_total_credits: 5
 )
 result[:document]['id']   # => "document-id"
-result[:signer_ids]       # => ["signer-id"]
+result[:signer_ids]       # => ["signer-id", "certificate-signer-id"]
 ```
 
 It is not transactional: on a later failure, `e.context[:document]` and `e.context[:signer_ids]` list what was
@@ -398,6 +390,69 @@ client.documents.signer_capacities(document_id)
 For `collect`, set `sign_as` on each field belonging to that contact and place at least one field for each
 capacity. Use one capacity per envelope signer or template signing role. An envelope applies it to later
 documents too. Template copy receivers ignore it.
+
+#### Approvals and recipient changes
+
+On a paid plan, use `approvers` to require review before the first signing step. Include at least one
+signer. Each approver is a distinct workspace contact with `id` and optional `verification_method`
+(`Email` by default or `Whatsapp`). A signer with `sign_as: 'Approve'` still signs the document.
+
+```ruby
+request = {
+  method: 'virtual', signers: [{ id: 'signer-id' }],
+  approvers: [{ id: 'reviewer-id', verification_method: 'Email' }],
+  allow_handoff: true
+}
+cost = client.assignments.estimate_cost(document_id, request)
+raise 'Insufficient resources' unless cost.fetch('has_sufficient_resources')
+assignment = client.assignments.create(document_id, request.merge(max_total_credits: cost.fetch('total_credits')))
+```
+
+The same options work with `assignments.schedule` and `upload_and_request_signatures`. Envelopes
+accept `allow_handoff` for the whole invitation. The default is false. After verification, read the role
+using the participant's access code. The SDK sends only the `signer-access-code` query credential.
+
+```ruby
+workflow = client.signers.workflow(signer_access_code: code)
+# => { 'role' => 'approver', 'handoff' => nil }
+if workflow.fetch('role') == 'approver' && approved_by_participant
+  client.signers.approve(signer_access_code: code, scrolled_to_end: reached_end)
+end
+```
+
+Approval records a review without signing. Pass `scrolled_to_end: true` only after the participant reaches
+the end. A rejection via `assignments.decline(document_id, assignment_id, decline_reason: reason,
+signer_access_code: code)` stops the document. Everyone must approve before signing starts.
+
+A verified Email or Whatsapp signer can transfer once if `workflow['handoff']` is present. Show the
+pending documents and channels to the signer. Submit their confirmed list in order and include the
+recipient details for the original channels. A successful transfer expires the old pending links.
+The original invitation prices apply. An envelope transfer covers all remaining eligible documents
+for one invitation charge.
+
+```ruby
+client.signers.handoff(
+  signer_access_code: code, document_ids: ['doc-a', 'doc-b'],
+  full_name: 'Alex Lee', email: 'alex@example.com', reason: 'New contact'
+)
+```
+
+For a sender-initiated change, preview the current participant using workspace credentials. Check the
+ordered pending documents, channels and credits before confirming. The new contact must already exist.
+The SDK sends its ID as `signer_id` in the body. The original participant stays in the path.
+
+```ruby
+preview = client.assignments.replacement_preview('doc-a', 'original-id')
+# After confirming the displayed list and price
+client.assignments.replace_signer(
+  'doc-a', 'original-id', document_ids: ['doc-a', 'doc-b'],
+  replacement_signer_id: 'new-id', reason: 'Change of responsibility', max_total_credits: 0
+)
+```
+
+Replacement preserves existing signatures and fields. On a `409`, read the workflow or preview again
+and ask the participant or sender to confirm the current state. The API describes these five success
+responses without formal JSON schemas. The SDK returns the unwrapped result and leaves all returned keys intact.
 
 ### 6. The signer experience
 
@@ -652,9 +707,9 @@ See [Errors](#errors) for the full hierarchy.
 | `client.documents`          | Upload, list, search, rename, download, delete, verify, tags       |
 | `client.envelopes`          | Send several documents together, estimate, reorder, cancel and download |
 | `client.contracts`          | Contract terms, amendments, renewals, terminations                 |
-| `client.signers`            | Workspace signer CRUD + signer self-service endpoints              |
+| `client.signers`            | Workspace contacts, identity, approval and handoff |
 | `client.signer_documents`   | Signer-authenticated multi-document operations + search            |
-| `client.assignments`        | List/create/sign/decline/resend/estimate assignments               |
+| `client.assignments`        | Assignment creation, pricing, signing, rejection, reminders and signer replacement |
 | `client.templates`          | Template creation (file upload), get, list, update, delete         |
 | `client.tags`               | Workspace tags                                                     |
 | `client.fields`             | Field definitions + validation + type catalog                      |

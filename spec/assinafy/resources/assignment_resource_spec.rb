@@ -4,6 +4,71 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
   let(:base_url) { 'https://api.assinafy.com.br/v1' }
   let(:connection) { build_test_connection(base_url) }
 
+  describe 'approvals and transfers' do
+    let(:resource) { described_class.new(connection) }
+    let(:path) { "#{base_url}/documents/doc/signers/original/replacement" }
+    let(:change) { { document_ids: %w[doc other], replacement_signer_id: 'new', reason: 'New contact' } }
+
+    it 'prices and sends the same approvers and handoff flag, including false' do
+      url = "#{base_url}/documents/doc/assignments"
+      reviewers = [{ id: 'first' }, { 'id' => 'second', 'verification_method' => 'Whatsapp' }]
+      [true, false].each do |flag|
+        payload = { method: 'virtual', signers: [{ id: 's' }], approvers: reviewers, allow_handoff: flag }
+        stub_request(:post, "#{url}/estimate-cost").with(body: payload).to_return(api_envelope({ total_credits: 1 }))
+        stub_request(:post, url).with(body: payload.merge(max_total_credits: 1)).to_return(api_envelope({ id: 'a' }))
+
+        cost = resource.estimate_cost('doc', payload)
+        expect(resource.create('doc', payload.merge(max_total_credits: cost.fetch('total_credits'))))
+          .to eq('id' => 'a')
+      end
+    end
+
+    it 'validates reviewers independently of signing capacities and channels' do
+      ['reviewer', [nil], [{}], [{ id: 'a' }, { id: 'A' }], [{ id: 's' }], [{ id: 'a', step: 1 }],
+       [{ id: 'a', verification_method: 'DigitalCertificate' }]].each do |bad|
+        expect { resource.estimate_cost('doc', signers: ['s'], approvers: bad) }
+          .to raise_error(Assinafy::ValidationError)
+      end
+      expect { resource.create('doc', signers: ['s'], allow_handoff: 1) }.to raise_error(Assinafy::ValidationError)
+    end
+
+    it 'keeps inferred collect signers separate from approvers' do
+      field = { signer_id: 's', field_id: 'signature',
+                display_settings: { left: 0, top: 0, width: 10, height: 10, fontSize: 8 } }
+      payload = { method: 'collect', entries: [{ page_id: 'page', fields: [field] }], approvers: [{ id: 'S' }] }
+      expect { resource.create('doc', payload) }.to raise_error(Assinafy::ValidationError, /distinct/)
+    end
+
+    it 'previews and replaces with workspace credentials, ordered document IDs and a zero ceiling' do
+      auth = { 'X-Api-Key' => 'test-key' }
+      stub_request(:get, path).with(headers: auth).to_return(api_envelope({ document_ids: %w[doc other] }))
+      preview = resource.replacement_preview('doc', 'original')
+      body = { document_ids: %w[doc other], signer_id: 'new', reason: 'New contact', max_total_credits: 0 }
+      stub_request(:post, path).with(headers: auth, body: body).to_return(api_envelope([]))
+      result = resource.replace_signer('doc', 'original', document_ids: preview.fetch('document_ids'),
+                                       replacement_signer_id: 'new', reason: 'New contact', max_total_credits: 0)
+      expect(result).to eq([])
+    end
+
+    it 'preserves a stale preview conflict and does not resubmit' do
+      request = stub_request(:post, path)
+                .with(body: { document_ids: %w[doc other], signer_id: 'new', reason: 'New contact' })
+                .to_return(api_envelope([], status: 409))
+      expect { resource.replace_signer('doc', 'original', **change) }
+        .to raise_error(Assinafy::ApiError) { |error| expect(error.status_code).to eq(409) }
+      expect(request).to have_been_requested.once
+    end
+
+    it 'rejects invalid paths, pending IDs, replacement, reason and ceiling locally' do
+      expect { resource.replacement_preview('..', 's') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.replace_signer('doc', '/', **change) }.to raise_error(Assinafy::ValidationError)
+      [{ document_ids: [] }, { document_ids: ['..'] }, { document_ids: %w[a a] }, { replacement_signer_id: '' },
+       { reason: ' ' }, { reason: 'á' * 256 }, { max_total_credits: -1 }].each do |bad|
+        expect { resource.replace_signer('doc', 's', **change, **bad) }.to raise_error(Assinafy::ValidationError)
+      end
+    end
+  end
+
   describe '#list' do
     it 'GETs /assignments with the camelCase accountId query param' do
       resource = described_class.new(connection, 'acc')
@@ -952,12 +1017,12 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
 
     it 'reuses assignment normalization and sends a Unix schedule with a zoned deadline' do
       body = { method: 'virtual', signers: [{ id: 'signer', sign_as: 'Witness' }], reminder: 'weekly', send_at: send_at,
-               require_scroll_to_end: false,
+               require_scroll_to_end: false, approvers: [{ id: 'reviewer' }], allow_handoff: true,
                expires_at: Time.at(send_at + 7200).utc.iso8601, max_total_credits: 0 }
       stub_request(:post, "#{base_url}/documents/doc/scheduled-sends")
         .with(body: body, headers: { 'X-Api-Key' => 'test-key' }).to_return(api_envelope({ status: 'pending' }))
       payload = { signers: [{ signer_id: 'signer', sign_as: 'Witness' }], reminder: 'weekly',
-                  require_scroll_to_end: false,
+                  require_scroll_to_end: false, approvers: [{ id: 'reviewer' }], allow_handoff: true,
                   expires_at: send_at + 7200, max_total_credits: 0 }
       expect(resource.schedule('doc', payload, send_at: send_at)).to eq('status' => 'pending')
       expect(payload[:expires_at]).to eq(send_at + 7200)

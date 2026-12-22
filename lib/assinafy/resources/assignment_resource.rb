@@ -9,7 +9,8 @@ module Assinafy
     # See https://api.assinafy.com.br/v1/docs#assignment for the full
     # documentation of these endpoints.
     class AssignmentResource < BaseResource
-      OPTIONAL_FIELDS   = %i[message expires_at reminder max_total_credits require_scroll_to_end].freeze
+      OPTIONAL_FIELDS = %i[message expires_at reminder max_total_credits require_scroll_to_end allow_handoff
+                           approvers].freeze
       METHODS           = %w[virtual collect].freeze
       REMINDERS         = %w[daily weekly].freeze
       DIGITAL_CERTIFICATE_REQUIRES_VIRTUAL = 'digital_certificate_requires_virtual'
@@ -71,6 +72,9 @@ module Assinafy
         #   explicitly to configure their verification, notification, step, capacity or embedding.
         # @param payload [Hash]
         # @option payload [Boolean] :require_scroll_to_end require a scroll declaration when signing
+        # @option payload [Boolean] :allow_handoff allow one transfer by a verified Email or Whatsapp signer
+        # @option payload [Array<Hash>] :approvers distinct contacts with id and optional verification_method
+        #   (Email by default or Whatsapp). All must approve before the first signing step.
         # @param options [Hash]
         # @option options [Boolean] :allow_signers_without_id allow estimate-cost
         #   payloads where method-only signer descriptors carry no id
@@ -138,24 +142,23 @@ module Assinafy
           validate_method!(method, signers, entries, p, options[:require_signers])
           validate_optional_fields!(p)
 
-          result = { method: method }
-          normalised = assignment_signers(signers, method, entries, options)
+          result = { method: method }.merge(p.slice(*OPTIONAL_FIELDS))
+          normalised = assignment_signers(signers, method, entries, options, p[:approvers])
           result[:signers] = normalised unless normalised.empty?
-          add_optional_fields!(result, p)
+          result[:copy_receiver_ids] = p.fetch(:copy_receiver_ids, p[:copy_receivers])
           result[:entries] = entries if entries
           Utils.body_params(result)
         end
 
         private
 
-        def assignment_signers(signers, method, entries, options)
+        def assignment_signers(signers, method, entries, options, approvers)
           normalised = signers.map { |ref| normalise_signer_ref(ref, options) }
           groups, anonymous = signer_groups(normalised)
           validate_certificate_method!(method, normalised)
           validate_signing_steps!(groups.values.map(&:first) + anonymous, options)
-          return normalised unless method == 'collect'
-
-          inferred = validate_collect_entries!(entries, groups, anonymous.any?)
+          inferred = method == 'collect' ? validate_collect_entries!(entries, groups, anonymous.any?) : []
+          validate_approvers!(approvers, groups.keys + inferred) unless approvers.nil?
           if inferred.any? && (options[:require_signers] || normalised.any? { |signer| signer[:step] })
             raise ValidationError.new('Every field signer must be listed when using steps, scheduling or envelopes')
           end
@@ -163,6 +166,21 @@ module Assinafy
           # Pricing needs a descriptor even for a signer inferred from placed fields.
           normalised.concat(inferred.map { {} }) if options[:allow_signers_without_id]
           normalised
+        end
+
+        def validate_approvers!(approvers, signer_ids)
+          raise ValidationError.new('approvers must be an Array') unless approvers.is_a?(Array)
+
+          ids = approvers.map do |approver|
+            ref = require_payload(approver, 'Approver').transform_keys(&:to_s)
+            reject_unknown_keys!(ref, %w[id verification_method], 'approver fields')
+            method = ref.fetch('verification_method', 'Email')
+            require_one_of(method, NOTIFICATION_METHODS, 'Approver verification_method')
+            require_id(ref['id'], 'Approver ID').downcase
+          end
+          return if ids.uniq == ids && !ids.intersect?(signer_ids)
+
+          raise ValidationError.new('Approvers must be distinct from each other and from signers')
         end
 
         def signer_groups(signers)
@@ -188,24 +206,14 @@ module Assinafy
           raise ValidationError.new('Both capacities must use the same methods, step and embedded setting')
         end
 
-        def add_optional_fields!(result, payload)
-          result.merge!(payload.slice(*OPTIONAL_FIELDS))
-          receivers = payload[:copy_receiver_ids] || payload[:copy_receivers]
-          result[:copy_receiver_ids] = receivers if receivers
-        end
-
         def validate_method!(method, signers, entries, payload, require_signers)
           require_one_of(method, METHODS, 'Assignment method')
           if signers.empty? && (require_signers || method == 'virtual')
-            raise ValidationError.new(
-              'At least one signer is required',
-              { signers: payload[:signers] || payload[:signer_ids] || payload[:signerIds] }
-            )
+            refs = payload[:signers] || payload[:signer_ids] || payload[:signerIds]
+            raise ValidationError.new('At least one signer is required', { signers: refs })
           end
 
-          return unless method == 'collect' && (!entries.is_a?(Array) || entries.empty?)
-
-          raise ValidationError.new('entries are required for collect assignments')
+          require_array(entries, 'Collect entries') if method == 'collect'
         end
 
         # Reject malformed optional fields before callers upload a document or create signers.
@@ -214,8 +222,8 @@ module Assinafy
             raise ValidationError.new('message must be a String', { message: payload[:message] })
           end
 
-          if payload.key?(:require_scroll_to_end)
-            require_boolean(payload[:require_scroll_to_end], 'require_scroll_to_end')
+          %i[require_scroll_to_end allow_handoff].each do |key|
+            require_boolean(payload[key], key) if payload.key?(key)
           end
           Utils.require_expiration(payload[:expires_at])
           Utils.require_credit_ceiling(payload[:max_total_credits])
@@ -223,13 +231,10 @@ module Assinafy
 
           receivers = payload.fetch(:copy_receiver_ids, payload[:copy_receivers])
           return if receivers.nil?
+          return if receivers.is_a?(Array) && receivers.all? { |id| id.is_a?(String) && !id.strip.empty? }
 
-          unless receivers.is_a?(Array) && receivers.all? { |id| id.is_a?(String) && !id.strip.empty? }
-            raise ValidationError.new(
-              'copy_receiver_ids must be an Array of signer IDs',
-              { copy_receiver_ids: receivers }
-            )
-          end
+          raise ValidationError.new('copy_receiver_ids must be an Array of signer IDs',
+                                    { copy_receiver_ids: receivers })
         end
 
         def validate_collect_entries!(entries, groups, anonymous)
@@ -264,13 +269,11 @@ module Assinafy
         end
 
         def validate_collect_field!(field)
-          raise ValidationError.new('Collect field must be a Hash') unless field.is_a?(Hash)
-
+          require_payload(field, 'Collect field')
           require_string(field['field_id'], 'Collect field ID')
           require_id(field['signer_id'], 'Collect signer ID')
 
-          display = field['display_settings']
-          raise ValidationError.new('display_settings must be a Hash') unless display.is_a?(Hash)
+          display = require_payload(field['display_settings'], 'display_settings')
 
           %w[left top width height fontSize].each do |key|
             value = display[key]
@@ -289,12 +292,8 @@ module Assinafy
 
         def normalise_signer_ref(ref, options)
           return { id: require_string(ref, 'Signer ID') } if ref.is_a?(String)
-          return hash_signer_ref(ref, options) if ref.is_a?(Hash)
+          raise ValidationError.new('Invalid signer reference', { ref: ref }) unless ref.is_a?(Hash)
 
-          raise ValidationError.new('Invalid signer reference', { ref: ref })
-        end
-
-        def hash_signer_ref(ref, options)
           r  = ref.transform_keys(&:to_sym)
           id = r[:id] || r[:signer_id]
 
@@ -307,32 +306,24 @@ module Assinafy
         end
 
         def signer_options(r)
-          normalised = {}
-          normalised[:verification_method]  = verification_method!(r)             unless r[:verification_method].nil?
-          normalised[:notification_methods] = notification_methods!(r)            unless r[:notification_methods].nil?
-          normalised[:step]                 = signer_step!(r[:step])              unless r[:step].nil?
-          normalised[:embedded]             = embedded_signer!(r)                 unless r[:embedded].nil?
-          unless r[:sign_as].nil?
-            normalised[:sign_as] = require_one_of(r[:sign_as], SIGNER_CAPACITIES, 'sign_as')
+          signer = r.slice(:verification_method, :notification_methods, :step, :embedded, :sign_as).compact
+          if signer.key?(:verification_method)
+            require_one_of(signer[:verification_method], VERIFICATION_METHODS, 'verification_method')
           end
-          validate_method_pair!(normalised)
+          require_one_of(signer[:sign_as], SIGNER_CAPACITIES, 'sign_as') if signer.key?(:sign_as)
+          notification_methods!(signer[:notification_methods]) if signer.key?(:notification_methods)
+          embedded_signer!(signer) if signer.key?(:embedded)
+          step = signer[:step]
+          unless step.nil? || (step.is_a?(Integer) && step > 0)
+            raise ValidationError.new('step must be a positive Integer', { step: step })
+          end
 
-          normalised
+          validate_method_pair!(signer)
+          signer
         end
 
-        # The API's enums are closed and it reports an unknown value as a 422
-        # only after the request has been sent — and after any signers created
-        # for it already exist. Checking locally keeps the failure cheap and
-        # names the accepted values.
-        def verification_method!(ref)
-          require_one_of(ref[:verification_method], VERIFICATION_METHODS, 'verification_method')
-        end
-
-        def notification_methods!(ref)
-          value = ref[:notification_methods]
-          if value.is_a?(Array) && value.length == 1 && NOTIFICATION_METHODS.include?(value.first)
-            return value
-          end
+        def notification_methods!(value)
+          return if value.is_a?(Array) && value.length == 1 && NOTIFICATION_METHODS.include?(value.first)
 
           raise ValidationError.new(
             "notification_methods must be a non-empty Array with exactly one of: #{NOTIFICATION_METHODS.join(', ')}",
@@ -345,14 +336,6 @@ module Assinafy
           if value && HOSTED_VERIFICATION_METHODS.include?(ref[:verification_method])
             raise ValidationError.new('Embedded signing requires Email or Whatsapp verification')
           end
-
-          value
-        end
-
-        def signer_step!(step)
-          return step if step.is_a?(Integer) && step > 0
-
-          raise ValidationError.new('step must be a positive Integer', { step: step })
         end
 
         def validate_method_pair!(signer)
@@ -437,9 +420,7 @@ module Assinafy
         end
         query = require_payload(params, 'Assignment query parameters')
 
-        call_list('Failed to list assignments') do
-          http_get('assignments', query.merge(accountId: acc_id))
-        end
+        call_list('Failed to list assignments') { http_get('assignments', query.merge(accountId: acc_id)) }
       end
 
       # Create an assignment for a document. See {.build_payload} for the
@@ -485,9 +466,7 @@ module Assinafy
 
         @logger.info("Creating assignment for document #{doc_id}")
 
-        call('Failed to create assignment') do
-          http_post("documents/#{doc_id}/assignments", body)
-        end
+        call('Failed to create assignment') { http_post("documents/#{doc_id}/assignments", body) }
       end
 
       # Schedule an assignment without creating or charging it now. Requires documents:write.
@@ -546,11 +525,53 @@ module Assinafy
       def estimate_cost(document_id, payload)
         doc_id = require_id(document_id, 'Document ID')
         estimate_options = { allow_signers_without_id: true }
-        body = self.class.build_payload(payload, estimate_options).slice('method', 'signers', 'entries')
+        body = self.class.build_payload(payload, estimate_options)
+                   .slice('method', 'signers', 'entries', 'approvers', 'allow_handoff')
 
         call('Failed to estimate assignment cost') do
           http_post("documents/#{doc_id}/assignments/estimate-cost", body)
         end
+      end
+
+      # Preview a change of recipient before sending a new invitation.
+      # @param document_id [String] document with a pending participant
+      # @param signer_id [String] current participant
+      # @return [Hash] ordered pending documents, required channels and invitation cost
+      # @raise [ValidationError] on invalid IDs
+      # @raise [ApiError, NetworkError] on request failure, including 404 for a missing participant
+      # @see GET /documents/{documentId}/signers/{signerId}/replacement
+      # @example
+      #   client.assignments.replacement_preview('doc', 'original') # GET, no body
+      #   # => pending documents, channels and credits
+      def replacement_preview(document_id, signer_id)
+        path = replacement_path(document_id, signer_id)
+        call('Failed to preview signer replacement') { http_get(path) }
+      end
+
+      # Replace a pending participant while preserving fields and existing signatures.
+      # @param document_id [String] document used for the preview
+      # @param signer_id [String] current participant
+      # @param document_ids [Array<String>] ordered pending IDs from the preview
+      # @param replacement_signer_id [String] new workspace contact
+      # @param reason [String] up to 255 characters
+      # @param max_total_credits [Numeric, String, nil] limit on invitation charges
+      # @return [Object] unwrapped replacement result
+      # @raise [ValidationError] on invalid IDs, reason or ceiling
+      # @raise [ApiError, NetworkError] on request failure, including 409 if the preview is stale
+      # @see POST /documents/{documentId}/signers/{signerId}/replacement
+      # @example
+      #   client.assignments.replace_signer('doc', 'original', document_ids: ['doc'],
+      #     replacement_signer_id: 'new', reason: 'Contact changed', max_total_credits: 0)
+      #   # POST body: { "document_ids": ["doc"], "signer_id": "new", "reason": "Contact changed",
+      #   #              "max_total_credits": 0 }
+      #   # => replacement result (no published response schema)
+      def replace_signer(document_id, signer_id, document_ids:, replacement_signer_id:, reason:, max_total_credits: nil)
+        path = replacement_path(document_id, signer_id)
+        body = body_params(document_ids:      unique_ids!(document_ids, 'document_ids'),
+                           signer_id:         require_id(replacement_signer_id, 'Replacement signer ID'),
+                           reason:            require_string(reason, 'Reason', max_length: 255),
+                           max_total_credits: Utils.require_credit_ceiling(max_total_credits))
+        call('Failed to replace signer') { http_post(path, body) }
       end
 
       # Update the expiration timestamp of an existing assignment. The
@@ -936,6 +957,12 @@ module Assinafy
       end
 
       private
+
+      def replacement_path(document_id, signer_id)
+        doc_id = require_id(document_id, 'Document ID')
+        sid    = require_id(signer_id, 'Signer ID')
+        "documents/#{doc_id}/signers/#{sid}/replacement"
+      end
 
       def signer_path(document_id, assignment_id, signer_id)
         doc_id = require_id(document_id, 'Document ID')

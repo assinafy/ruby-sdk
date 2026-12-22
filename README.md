@@ -80,7 +80,7 @@ o refresh token mais recente. `oauth_client.oauth.userinfo`, `protected_resource
 2. Crie ou reutilize os signatários.
 3. Estime o custo.
 4. Crie um assignment `virtual` ou `collect`.
-5. O signatário aceita os termos, confirma sua identidade e assina ou recusa.
+5. Se houver aprovadores, aguarde a aprovação de todos. Cada signatário aceita os termos, confirma sua identidade e assina ou recusa.
 6. Acompanhe atividades/webhooks, baixe o artefato e verifique seu hash.
 7. Opcionalmente registre termos contratuais, aditivos, renovação ou encerramento.
 8. Cancele (`documents.cancel`) ou exclua somente os recursos que sua aplicação possui, depois dos dependentes.
@@ -132,6 +132,18 @@ antecipe com `scheduled_sends`. Também há `documents.signer_capacities`, `watc
 
 `reminder: 'daily'` ou `'weekly'` está disponível em planos pagos e agenda até cinco lembretes automáticos por signatário Email. O signatário pode
 interrompê-los com `signers.stop_reminders(signer_access_code:)`; lembretes manuais e o aviso de prazo continuam.
+
+### Aprovação e troca de destinatário
+
+Em planos pagos, inclua `approvers: [{ id: 'approver-id', verification_method: 'Email' }]` no pedido antes
+da estimativa. Use contatos distintos dos signatários. Após a verificação, consulte
+`client.signers.workflow(signer_access_code: codigo)`. Um aprovador usa `signers.approve` ou
+`assignments.decline`. Uma recusa interrompe o fluxo.
+
+Para permitir uma transferência pelo signatário, defina `allow_handoff: true` no assignment ou envelope.
+Consulte o escopo em `workflow` antes de chamar `signers.handoff`. Para trocar o destinatário como remetente,
+consulte `assignments.replacement_preview` e confirme com `assignments.replace_signer`.
+Veja os [pedidos e as respostas](docs/GUIDE.md#approvals-and-recipient-changes).
 
 ### Verificação e notificação
 
@@ -186,8 +198,7 @@ qualificada quando disponível.
 
 ## Webhooks e artefatos
 
-Crie o endpoint com `signing_enabled: true`, guarde o segredo `whsec_...` retornado uma vez e verifique o corpo
-bruto antes de interpretar JSON:
+Cadastre o endpoint uma vez e guarde o segredo `whsec_...` em local seguro.
 
 ```ruby
 endpoint = client.webhooks.create_endpoint(
@@ -197,7 +208,13 @@ endpoint = client.webhooks.create_endpoint(
   signing_enabled: true
 )
 
-verifier = Assinafy::Support::WebhookVerifier.new(endpoint.fetch('secret'))
+secret = endpoint.fetch('secret')
+```
+
+A cada entrega, recupere o segredo e verifique o corpo bruto antes de interpretar o JSON.
+
+```ruby
+verifier = Assinafy::Support::WebhookVerifier.new(secret)
 raise 'invalid webhook' unless verifier.verify_delivery(raw_body, request.headers)
 
 event = verifier.extract_event(raw_body)

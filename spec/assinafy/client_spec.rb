@@ -152,6 +152,29 @@ RSpec.describe Assinafy::Client do
     end
   end
 
+  describe 'participant changes' do
+    it 'hands off the pending scope without carrying the workspace token into the signer session' do
+      client = described_class.new(token: 'workspace')
+      base = 'https://api.assinafy.com.br/v1'
+      query = { 'signer-access-code' => 'code' }
+      scope = { document_ids: %w[doc other] }
+      contact = { full_name: 'Alex Lee', email: 'alex@example.com', reason: 'New contact' }
+      stub_request(:get, "#{base}/signers/workflow").with(query: query) do |request|
+        without_workspace_auth?(request)
+      end.to_return(api_envelope({ role: 'signer', handoff: scope }))
+      stub_request(:post, "#{base}/signers/handoff").with(query: query, body: scope.merge(contact)) do |request|
+        without_workspace_auth?(request)
+      end.to_return(api_envelope([]))
+      stub_request(:get, "#{base}/documents/doc/signers/new/replacement")
+        .with(headers: { 'Authorization' => 'Bearer workspace' }).to_return(api_envelope(scope))
+
+      workflow = client.signers.workflow(signer_access_code: 'code')
+      ids = workflow.fetch('handoff').fetch('document_ids')
+      expect(client.signers.handoff(signer_access_code: 'code', document_ids: ids, **contact)).to eq([])
+      expect(client.assignments.replacement_preview('doc', 'new')).to eq('document_ids' => ids)
+    end
+  end
+
   describe 'embedded signing in a team' do
     let(:base) { 'https://api.assinafy.com.br/v1' }
     let(:client) { described_class.new(api_key: 'key', account_id: 'acc') }
@@ -343,7 +366,8 @@ RSpec.describe Assinafy::Client do
 
     it 'preflights the assignment options before uploading' do
       [{ message: 123 }, { expires_at: 20_261_231 }, { copy_receivers: 'cc-1' }, { copy_receivers: [''] },
-       { reminder: 'monthly' }, { require_scroll_to_end: 'true' }].each do |bad|
+       { reminder: 'monthly' }, { require_scroll_to_end: 'true' }, { allow_handoff: 0 },
+       { approvers: [{ id: 'reviewer', verification_method: 'DigitalCertificate' }] }].each do |bad|
         expect do
           client.upload_and_request_signatures(source: pdf_source, signers: signers, **bad)
         end.to raise_error(Assinafy::ValidationError)
@@ -362,7 +386,7 @@ RSpec.describe Assinafy::Client do
       client.upload_and_request_signatures(
         source: pdf_source, signers: signers,
         expires_at: '2099-12-31T23:59:00Z', copy_receivers: %w[cc-1], reminder: 'weekly',
-        require_scroll_to_end: true
+        require_scroll_to_end: true, approvers: [{ id: 'reviewer' }], allow_handoff: false
       )
 
       expect(
@@ -372,6 +396,8 @@ RSpec.describe Assinafy::Client do
             'expires_at'            => '2099-12-31T23:59:00Z',
             'copy_receiver_ids'     => %w[cc-1],
             'reminder'              => 'weekly',
+            'approvers'             => [{ 'id' => 'reviewer' }],
+            'allow_handoff'         => false,
             'require_scroll_to_end' => true
           )
         )

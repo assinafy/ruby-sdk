@@ -256,6 +256,77 @@ module Assinafy
         nil
       end
 
+      # Read the verified participant's role and transfer scope.
+      # @param signer_access_code [String] participant credential
+      # @return [Hash] role (signer or approver) and handoff (nil when unavailable)
+      # @raise [ValidationError] on a missing or invalid code
+      # @raise [ApiError, NetworkError] on API or transport failure
+      # @see GET /signers/workflow
+      # @example
+      #   client.signers.workflow(signer_access_code: code) # GET with signer-access-code, no body
+      #   # => { 'role' => 'signer', 'handoff' => nil }
+      def workflow(signer_access_code:)
+        code = require_signer_access_code(signer_access_code)
+        call('Failed to read participant workflow') do
+          http_get('signers/workflow', { signer_access_code: code }, workspace_auth: false)
+        end
+      end
+
+      # Record a verified approver's decision without signing. Use assignments.decline to reject.
+      # @param signer_access_code [String] approver credential
+      # @param scrolled_to_end [Boolean, nil] explicit declaration from the review screen
+      # @return [Object] unwrapped review result
+      # @raise [ValidationError] on an invalid code or declaration
+      # @raise [ApiError, NetworkError] on request failure, including 409 if the review is no longer pending
+      # @see POST /signers/approve
+      # @example
+      #   client.signers.approve(signer_access_code: code, scrolled_to_end: true)
+      #   # POST body: { "scrolled_to_end": true }
+      #   # => recorded review (no published response schema)
+      def approve(signer_access_code:, scrolled_to_end: nil)
+        code = require_signer_access_code(signer_access_code)
+        require_boolean(scrolled_to_end, 'scrolled_to_end') unless scrolled_to_end.nil?
+        call('Failed to approve document') do
+          http_post('signers/approve', body_params(scrolled_to_end: scrolled_to_end),
+                    { signer_access_code: code }, workspace_auth: false)
+        end
+      end
+
+      # Transfer the pending documents once. The previous links expire on success.
+      # @param signer_access_code [String] verified signer's credential
+      # @param document_ids [Array<String>] pending IDs from workflow, in order
+      # @param full_name [String] new recipient
+      # @param reason [String] up to 255 characters
+      # @param email [String, nil] recipient address for Email
+      # @param whatsapp_phone_number [String, nil] recipient number for Whatsapp
+      # @return [Object] unwrapped transfer result
+      # @raise [ValidationError] on invalid code, IDs, name, contact details or reason
+      # @raise [ApiError, NetworkError] on request failure, including 409 if pending documents changed
+      # @see POST /signers/handoff
+      # @example
+      #   client.signers.handoff(signer_access_code: code, document_ids: ['doc'], full_name: 'Alex Lee',
+      #     reason: 'New contact', email: 'alex@example.com')
+      #   # POST body: { "document_ids": ["doc"], "full_name": "Alex Lee",
+      #   #              "reason": "New contact", "email": "alex@example.com" }
+      #   # => transfer result (no published response schema)
+      def handoff(signer_access_code:, document_ids:, full_name:, reason:, email: nil, whatsapp_phone_number: nil)
+        code = require_signer_access_code(signer_access_code)
+        if email.nil? && whatsapp_phone_number.nil?
+          raise ValidationError.new('Handoff requires email or whatsapp_phone_number')
+        end
+
+        Utils.require_email(email) unless email.nil?
+        require_string(whatsapp_phone_number, 'WhatsApp number') unless whatsapp_phone_number.nil?
+        body = body_params(document_ids:          unique_ids!(document_ids, 'document_ids'),
+                           full_name:             require_string(full_name, 'Full name'),
+                           reason:                require_string(reason, 'Reason', max_length: 255),
+                           email:                 email,
+                           whatsapp_phone_number: whatsapp_phone_number)
+        call('Failed to transfer pending documents') do
+          http_post('signers/handoff', body, { signer_access_code: code }, workspace_auth: false)
+        end
+      end
+
       # Fetch the authenticated signer's own profile (signer-access-code auth).
       #
       # @param signer_access_code [String]

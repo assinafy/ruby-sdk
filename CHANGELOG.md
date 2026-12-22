@@ -2,6 +2,15 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.10.0] - 2026-12-22
+
+### Added
+
+- Request approval before signing and include approvers in assignment estimates.
+- Read the participant's role, approve a document and hand off pending documents to a new recipient.
+- Enable one-time handoff on assignments and envelopes, including scheduled sends.
+- Preview and replace a pending signer with a workspace contact and limit invitation costs.
+
 ## [2.9.0] - 2026-12-18
 
 ### Added

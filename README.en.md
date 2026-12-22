@@ -121,7 +121,7 @@ scope in `error.context[:www_authenticate]`. OAuth failures raise `Assinafy::OAu
 1. Upload a PDF, DOC, DOCX or ODT (up to 25 MB) and wait for its metadata, or pick a configured template.
 2. Create or reuse signers; store `government_id` for certificate or biometric verification.
 3. Estimate the cost, then create a `virtual` or `collect` assignment, an envelope or a scheduled send.
-4. The signer accepts the terms, verifies their identity, and signs or declines.
+4. Wait for any required approvals. The signer accepts the terms, verifies their identity, and signs or declines.
 5. Follow webhooks or activities, download the signed artifact and verify it.
 6. Track contract terms when the plan includes them; cancel or delete only what your app owns.
 
@@ -156,6 +156,16 @@ The workflow helper also accepts `team_id:`. With `templates:write`, call
 keep their team. An owner can pass `nil` to restore workspace visibility for the template.
 See [teams and visibility](docs/GUIDE.md#teams-and-visibility) for the
 `teams:read` and `teams:write` scopes, account identity and per-integration access.
+
+### Approvals and recipient changes
+
+On paid plans, add `approvers: [{ id: 'approver-id', verification_method: 'Email' }]` to the assignment
+before estimating. After verification, read `client.signers.workflow(signer_access_code: code)`. An approver
+uses `signers.approve` or `assignments.decline`. Signing starts when all approve. A rejection stops the request.
+
+Set `allow_handoff: true` on an assignment or envelope to let a verified signer transfer pending documents
+once with `signers.handoff`. Senders use `assignments.replacement_preview` before `assignments.replace_signer`.
+See [approval and transfer requests](docs/GUIDE.md#approvals-and-recipient-changes).
 
 ### Verification and notification methods
 
@@ -241,19 +251,28 @@ session['url'] # load in an iframe; confirm the outcome through webhooks or a do
 
 ### Webhooks
 
+Register once and store the returned secret securely.
+
 ```ruby
 endpoint = client.webhooks.create_endpoint(
   url: 'https://app.example.com/webhooks/assinafy', email: 'ops@example.com',
   events: %w[document_ready signer_signed_document signer_rejected_document], signing_enabled: true
 )
-secret = endpoint.fetch('secret') # returned once; store it
-
-verifier = Assinafy::Support::WebhookVerifier.new(secret)
-return head(:unauthorized) unless verifier.verify_delivery(request.raw_post, request.headers)
-
-event = verifier.extract_event(request.raw_post) # dedupe on the webhook-id header
+secret = endpoint.fetch('secret')
 ```
 
+For each delivery, load the stored secret and verify the raw bytes before parsing the event.
+
+```ruby
+def verified_event(request, secret)
+  verifier = Assinafy::Support::WebhookVerifier.new(secret)
+  return unless verifier.verify_delivery(request.raw_post, request.headers)
+
+  verifier.extract_event(request.raw_post)
+end
+```
+
+Reject a nil result and deduplicate verified deliveries by `webhook-id`.
 Verification follows Standard Webhooks with a 300-second tolerance. `rotate_endpoint_secret(id, keep_previous:
 true)` keeps both secrets signing for 24 hours. OAuth apps cannot read a secret but can rotate it with
 `webhooks:write`.
@@ -311,7 +330,7 @@ bundle exec rspec                         # unit suite with the route coverage m
 bundle exec rubocop --cache false
 bundle exec bundler-audit check --update
 rbs -I sig validate                       # rbs installed outside the bundle
-ruby scripts/check_api_contract.rb        # compares the published OpenAPI with spec/fixtures/api_contract.json
+ruby scripts/check_api_contract.rb
 ```
 
 `spec/integration` holds opt-in live tests (`ASSINAFY_LIVE=1` plus credentials). They create and remove real

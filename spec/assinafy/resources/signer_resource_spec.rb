@@ -9,6 +9,58 @@ RSpec.describe Assinafy::Resources::SignerResource do
   end
   let(:resource) { described_class.new(connection, 'test-account') }
 
+  describe 'participant workflow' do
+    let(:query) { { 'signer-access-code' => 'code' } }
+    let(:recipient) { { document_ids: %w[b a], full_name: 'Alex Lee', reason: 'New contact' } }
+
+    it 'reads the role and approves with a body declaration using only the participant code' do
+      workflow = { 'role' => 'approver', 'handoff' => nil }
+      stub_request(:get, "#{base_url}/signers/workflow").with(query: query) do |request|
+        without_workspace_auth?(request)
+      end.to_return(api_envelope(workflow))
+      expect(resource.workflow(signer_access_code: 'code')).to eq(workflow)
+
+      [nil, false, true].each do |flag|
+        body = { scrolled_to_end: flag }.compact
+        url = "#{base_url}/signers/approve"
+        approval = stub_request(:post, url).with(query: query, body: body.to_json) do |request|
+          without_workspace_auth?(request)
+        end.to_return(api_envelope([]))
+        expect(resource.approve(signer_access_code: 'code', scrolled_to_end: flag)).to eq([])
+        expect(approval).to have_been_requested.once
+      end
+    end
+
+    it 'keeps pending document order and sends only the supplied contact channels' do
+      [{ email: 'alex@example.com' }, { whatsapp_phone_number: '+5511999999999' }].each do |channel|
+        body = recipient.merge(channel)
+        stub_request(:post, "#{base_url}/signers/handoff").with(query: query, body: body) do |request|
+          without_workspace_auth?(request)
+        end.to_return(api_envelope([]))
+        expect(resource.handoff(**body, signer_access_code: 'code')).to eq([])
+      end
+    end
+
+    it 'refuses missing credentials, invalid declarations and invalid handoffs before sending' do
+      expect { resource.workflow(signer_access_code: ' ') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.approve(signer_access_code: nil) }.to raise_error(Assinafy::ValidationError)
+      expect { resource.approve(signer_access_code: 'code', scrolled_to_end: 1) }.to raise_error(Assinafy::ValidationError)
+      valid = recipient.merge(signer_access_code: 'code', email: 'alex@example.com')
+      [{ signer_access_code: '' }, { document_ids: [] }, { document_ids: %w[a a] }, { reason: 'x' * 256 },
+       { full_name: ' ' }, { email: 'invalid' }, { email: nil }, { whatsapp_phone_number: 1 }].each do |bad|
+        expect { resource.handoff(**valid, **bad) }.to raise_error(Assinafy::ValidationError)
+      end
+    end
+
+    it 'surfaces a changed handoff scope without retrying the transfer' do
+      request = stub_request(:post, "#{base_url}/signers/handoff")
+                .with(query: query).to_return(api_envelope([], status: 409))
+      expect { resource.handoff(**recipient, email: 'alex@example.com', signer_access_code: 'code') }
+        .to raise_error(Assinafy::ApiError) { |error| expect(error.status_code).to eq(409) }
+      expect(request).to have_been_requested.once
+    end
+  end
+
   describe 'biometric identity verification' do
     let(:url) { "#{base_url}/signers/identity-verification" }
 
