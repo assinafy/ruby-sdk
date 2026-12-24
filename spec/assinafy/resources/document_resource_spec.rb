@@ -6,6 +6,14 @@ RSpec.describe Assinafy::Resources::DocumentResource do
   let(:resource)   { described_class.new(connection, 'acc') }
 
   describe '#search' do
+    it 'encodes multiple statuses and tag IDs as comma-separated filters' do
+      filters = { status: %w[uploaded metadata_ready], tags: %w[a b], method: 'collect' }.freeze
+      stub_request(:get, "#{base_url}/accounts/acc/documents/search")
+        .with(query: { status: 'uploaded,metadata_ready', tags: 'a,b', method: 'collect' }).to_return(api_envelope([]))
+      expect(resource.search(nil, filters)).to eq(data: [])
+      expect { resource.list(method: 'invalid') }.to raise_error(Assinafy::ValidationError)
+    end
+
     it 'GETs the account documents/search endpoint with the documented search param' do
       stub_request(:get, "#{base_url}/accounts/acc/documents/search")
         .with(query: hash_including('search' => 'contract'))
@@ -177,6 +185,13 @@ RSpec.describe Assinafy::Resources::DocumentResource do
   end
 
   describe '#delete' do
+    it 'uses workspace credentials and returns nil for a successful guarded deletion' do
+      stub_request(:delete, "#{base_url}/documents/doc")
+        .with(query: { 'unassigned_only' => 'true' }, headers: { 'X-Api-Key' => 'test-key' }, body: nil)
+        .to_return(api_envelope([]))
+      expect(resource.delete('doc', unassigned_only: true)).to be_nil
+    end
+
     it 'protects assigned documents without retrying an unconditional deletion' do
       url = "#{base_url}/documents/doc"
       stub_request(:delete, url).with(query: { unassigned_only: 'true' })
@@ -700,6 +715,18 @@ RSpec.describe Assinafy::Resources::DocumentResource do
   end
 
   describe 'template generation controls' do
+    it 'sends the signature image flag for creation and estimation without pricing contact data' do
+      path = "#{base_url}/accounts/acc/templates/template/documents"
+      body = { signers: [{ id: 's', role_id: 'r' }], require_signature_image: false }
+      stub_request(:post, path).with(body: body).to_return(api_envelope({ 'id' => 'doc' }))
+      stub_request(:post, "#{path}/estimate-cost").with(body: body.merge(signers: [{ role_id: 'r' }]))
+                                                  .to_return(api_envelope({ total_credits: 0 }))
+      expect(resource.create_from_template('template', body)).to eq('id' => 'doc')
+      expect(resource.estimate_cost_from_template('template', body)).to eq('total_credits' => 0)
+      expect { resource.create_from_template('template', body, require_signature_image: 'true') }
+        .to raise_error(Assinafy::ValidationError, /require_signature_image/)
+    end
+
     [
       { 'verification_method' => 'DigitalCertificate' },
       { 'verification_method' => 'Email', 'step' => 1 }
@@ -753,6 +780,8 @@ RSpec.describe Assinafy::Resources::DocumentResource do
     it 'rejects malformed contact, editor value, credit ceiling and idempotency keys before sending' do
       signer = { role_id: 'role', id: 'signer' }
       expect { resource.create_from_template('template', [{ role_id: 'role', email: 'invalid' }]) }
+        .to raise_error(Assinafy::ValidationError)
+      expect { resource.create_from_template('template', [signer], name: []) }
         .to raise_error(Assinafy::ValidationError)
       expect { resource.create_from_template('template', [signer], max_total_credits: -1) }
         .to raise_error(Assinafy::ValidationError)

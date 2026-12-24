@@ -4,6 +4,12 @@ This guide walks an integration end to end and lists the Ruby call for every res
 [README](../README.en.md) has the short version; the [API reference](API_REFERENCE.md) maps every operation to
 its Ruby method with exact authentication, parameters, request bodies and responses.
 
+## Requirements
+
+Use Ruby 3.2 or later. Bundler installs Faraday 2.x (at least 2.14.4) and faraday-multipart 1.x
+(at least 1.0.4 on Ruby 3, at least 1.2.0 on Ruby 4). If your application locks older versions,
+update those gems together.
+
 ## Authentication
 
 | Credential | Who acts | Use for |
@@ -303,8 +309,23 @@ Estimates accept signers described by method alone, without an `id`.
 ```ruby
 request[:message] = 'Please review and sign.'
 request[:expires_at] = (Time.now + 7 * 86_400).utc.iso8601
-assignment = client.assignments.create(document.fetch('id'), request)
+request[:require_signature_image] = true
+key = ENV.fetch('ASSINAFY_ASSIGNMENT_KEY') # Store a unique value with this document before sending.
+assignment = client.assignments.create(document.fetch('id'), request, idempotency_key: key)
 assignment['signing_urls'] # => [{ 'signer_id' => 'signer-id', 'url' => 'https://.../sign/...' }, ...]
+```
+
+After a lost response, repeat only `assignments.create` with the same document ID and key. The SDK sends
+`Idempotency-Key` as a header. The service returns the current assignment without sending or charging again.
+An OAuth token needs both `documents:write` and `documents:read` for this. Without read access the service
+ignores the key. Repeating the entire upload workflow creates another document.
+
+On `409`, use `error.error_code` to decide what to do. For `IdempotencyKeyInUse`, wait and reuse the key.
+For `CreditCeilingExceeded`, estimate again and ask the user to approve the new price. The response includes
+both costs in `error.response_data`.
+
+```json
+{"status":409,"code":"CreditCeilingExceeded","total_credits":1.5,"max_total_credits":1}
 ```
 
 `virtual` has no positioned fields and is required for `DigitalCertificate`; `collect` adds `entries` of
@@ -320,7 +341,7 @@ Use each contact ID once unless the signer has [two capacities](#two-signing-cap
 
 For collect estimates the SDK counts distinct field signers and supplies the default pricing descriptor
 for each inferred signer. A method-only estimate needs one descriptor per signer. Template estimates
-send role IDs, methods and capacities. Keep names, email addresses, team IDs and idempotency keys for creation.
+send role IDs, methods, capacities and the optional `require_signature_image` flag. Keep names, email addresses, team IDs and idempotency keys for creation.
 
 Bind a distinct signer to each `Signer` role. Supply a `CopyReceiver` entry only for someone who should receive
 a copy. Fill `Editor` fields through `editor_fields`. Processing creates the assignment after upload.
@@ -478,7 +499,9 @@ signing.signers.verify_email(                      # the OTP from email or Whats
   verification_code:  ENV.fetch('ASSINAFY_VERIFICATION_CODE'),
   signer_access_code: access_code
 )
-signing.signers.upload_signature(File.binread('signature.png'), signer_access_code: access_code, type: 'signature')
+unless signer_data['has_signature']
+  signing.signers.upload_signature(File.binread('signature.png'), signer_access_code: access_code, type: 'signature')
+end
 
 signing.assignments.sign(
   signing_document.fetch('id'), signing_document.dig('assignment', 'id'), [], signer_access_code: access_code
@@ -486,7 +509,19 @@ signing.assignments.sign(
 # sign_multiple is also available for batches of virtual documents.
 ```
 
-That signs a virtual assignment. For a collect assignment, upload both the signature and initial images, then
+### Signature images
+
+Set `require_signature_image: true` on `assignments.create`, `assignments.schedule`, `upload_and_request_signatures`,
+`envelopes.create`, `envelopes.schedule` or `documents.create_from_template` to require an image for virtual
+signatures. Later envelope additions inherit the requirement. Passing `false` or omitting the flag leaves the
+image optional. Pricing is unchanged. Certificate signers use the hosted flow without drawing an image.
+
+Check `signer_data['has_signature']` before asking for an image. An existing image counts. If the signer has
+none, collect their PNG or JPEG, then use `upload_signature` as above. The request sends raw bytes to
+`POST /signature?type=signature&signer-access-code=...` and returns `[]` on success. Without a required image,
+`assignments.sign` and `signer_documents.sign_multiple` raise `ApiError` with status `400` and code `SignatureMissing`.
+
+For a collect assignment, upload both the signature and initial images, then
 submit required item values through `assignments.sign`. This example places only signature fields; add values
 matching each field's type for other editable fields. Omit read-only dates, which the server fills:
 
@@ -632,7 +667,9 @@ body exactly as received. `client.webhook_verifier` is a verifier built from the
 `extract_event` parses the body (or returns `nil`); `event_type`, `event_payload`, `event_object` (the entity acted
 on), and `event_subject` (the actor) read the envelope `{ id, event, message, payload, origin, created_at,
 subject, object, account_id }`. `subject` and `object` carry a `type` (`User`, `Signer`, `Account`, `Document`, or
-`Template`); body timestamps are Unix seconds.
+`Template`). Body timestamps are Unix seconds. Events without parameters can have `payload: []` or `payload: nil`.
+`event_payload` preserves both values. Read the affected entity through `event_object`. See the
+[webhook event fields](API_REFERENCE.md#webhook-event-payloads) for each event.
 
 `verify(raw_body, hex_signature)` remains only for receivers whose own gateway signs bodies with a hex
 HMAC-SHA256 shared secret.
@@ -816,7 +853,7 @@ client.accounts.update_member_credentials(member_id, api_key: false, oauth_grant
 ```ruby
 client.users.me # => { 'user' => AuthUser, 'accounts' => [AuthAccount] }. OAuth apps use oauth.userinfo.
 client.users.stats(granularity: 'daily', month: '2026-06')  # cross-account KPI rows
-client.users.notification_preferences                 # returns all fifteen owner-email preferences
+client.users.notification_preferences                 # returns all sixteen email preferences
 client.users.update_notification_preferences(PlanLimitNear: false, PlanLimitReached: true)
 client.users.push_preferences                        # eight phone-push preferences; separate from email
 client.users.update_push_preferences(SignerViewed: false) # partial request; returns the full push map
@@ -824,6 +861,15 @@ client.users.update_push_preferences(SignerViewed: false) # partial request; ret
 
 Email and push preferences apply to the user across workspaces. They accept boolean values and reject unknown
 keys or an empty update. These personal settings are unavailable to third-party OAuth applications.
+
+Use `SignerEmailFailed` for undeliverable signing invitations. The user and workspace settings accept it,
+while phone push preferences do not. A successful assignment can still have a failed delivery.
+
+```ruby
+client.users.update_notification_preferences(SignerEmailFailed: true) # returns the full email map
+client.accounts.update_notification_policy(events: { SignerEmailFailed: true }) # owner only
+client.documents.notification_history(document_id) # inspect status, error_code and error_message per recipient
+```
 
 Owners of Free workspaces can choose whether to receive email when they approach the monthly document
 limit (`PlanLimitNear`) or use the last document (`PlanLimitReached`). Each notice goes out at most once
@@ -878,6 +924,7 @@ client.documents.list(page: 1, per_page: 20, status: 'pending_signature')
 client.documents.list(tags: ['tag-id-1', 'tag-id-2'])        # documents carrying every listed tag
 client.documents.list(envelope_id: 'envelope-id')             # documents in an envelope
 client.documents.search('contract')                          # lightweight GET .../documents/search
+client.documents.search('contract', method: 'virtual', tags: %w[tag-a tag-b], status: %w[pending_signature certificated])
 client.documents.search('contract', expand: 'awaiting_certification')
 # => { data: [{ 'id' => 'doc', 'status' => 'pending_signature', 'awaiting_certification' => true, ... }], ... }
 client.documents.upload({ file_path: './contract.pdf' })     # named after the file
@@ -932,6 +979,9 @@ Signer access-code authentication is also accepted by details, original download
 document expansions and `artifact: 'certificated'` still require workspace authentication.
 
 ### Envelopes
+
+One envelope can hold up to 2,000 fields and 100 copy recipients across its documents.
+Each virtual document counts one field per signer. Later additions inherit `require_signature_image`.
 
 Send up to 20 prepared documents to up to 20 existing signers in one invitation. Each document retains its own
 assignment, status and artifacts. All envelope signers sign in parallel; no `step` is accepted.
@@ -1193,6 +1243,10 @@ client.signer_documents.download_certified_copy(token) # binary PDF, token only
 client.signer_documents.download_certified_copy(token, pades: true) # qualified PDF when available
 client.signer_documents.resend_certified_copy(token) # delivery metadata as above
 ```
+
+Both signer document lists and searches accept `status`, `method`, `envelope_id`, `search`, `sort`, `page` and
+`per_page`. A status array matches any listed status. With workspace credentials, a `tags` array matches every
+listed tag ID. The service ignores tags with a signer access code.
 
 Check `is_readable` on each row returned by `signer_documents.list` with an access code. When false,
 open that document's own signing link before requesting its data or files. A true value can include a

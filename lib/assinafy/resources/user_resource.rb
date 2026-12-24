@@ -16,6 +16,7 @@ module Assinafy
         DocumentProcessingFailed
         TemplateProcessingFailed
         SignerWhatsappFailed
+        SignerEmailFailed
         ContractRenewalNotice
         ContractExpiring
         ContractExpired
@@ -114,11 +115,11 @@ module Assinafy
         end
       end
 
-      # Fetch all owner-facing document, contract and plan email preferences. All fifteen keys are
+      # Fetch all owner-facing document, contract and plan email preferences. All sixteen keys are
       # returned and default to true. Account and security email is not
       # configurable through this endpoint.
       #
-      # @return [Hash{String=>Boolean}] all fifteen documented preference codes
+      # @return [Hash{String=>Boolean}] all sixteen documented preference codes
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
@@ -138,6 +139,7 @@ module Assinafy
       #     'DocumentProcessingFailed' => true,
       #     'TemplateProcessingFailed' => true,
       #     'SignerWhatsappFailed' => true,
+      #     'SignerEmailFailed' => true,
       #     'ContractRenewalNotice' => true,
       #     'ContractExpiring' => true,
       #     'ContractExpired' => true,
@@ -154,7 +156,7 @@ module Assinafy
       # Merge selected owner-facing document, contract and plan email preferences.
       #
       # Omitted keys keep their current values. The API returns the full
-      # fifteen-key map shown by {#notification_preferences}.
+      # sixteen-key map shown by {#notification_preferences}.
       #
       # @param preferences [Hash{String,Symbol=>Boolean}] non-empty partial map
       # @return [Hash{String=>Boolean}] the full updated map
@@ -180,6 +182,7 @@ module Assinafy
       #     'DocumentProcessingFailed' => true,
       #     'TemplateProcessingFailed' => true,
       #     'SignerWhatsappFailed' => true,
+      #     'SignerEmailFailed' => true,
       #     'ContractRenewalNotice' => true,
       #     'ContractExpiring' => true,
       #     'ContractExpired' => true,

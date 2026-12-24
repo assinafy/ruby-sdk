@@ -78,8 +78,7 @@ module Assinafy
       # authenticated with the signer access code only (no workspace credentials).
       #
       # @param signer_id          [String]
-      # @param params             [Hash] documented `page`, `per_page` and `envelope_id` (only the members
-      #   of this envelope) query parameters
+      # @param params             [Hash] status, method, search, envelope_id, sort, page and per_page. Tags are ignored.
       # @param signer_access_code [String] required; may also be given as `params[:signer_access_code]`
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { current_page:, per_page:, total:, last_page: } }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -124,8 +123,7 @@ module Assinafy
       # instead of the signer access code. Only the signer view includes is_readable.
       #
       # @param signer_id [String]
-      # @param params    [Hash] documented `page`, `per_page` and `envelope_id` (only the members of this
-      #   envelope) query parameters
+      # @param params    [Hash] status, method, search, tags, envelope_id, sort, page and per_page
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { current_page:, per_page:, total:, last_page: } }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
@@ -149,8 +147,7 @@ module Assinafy
       #
       # @param signer_id          [String]
       # @param query              [String, nil] optional free-text search term; nil omits `search`
-      # @param params             [Hash] optional query parameters, such as `envelope_id` (only the members
-      #   of this envelope)
+      # @param params             [Hash] filters from {#list}. Tags are ignored with a signer code.
       # @param signer_access_code [String] required; may also be given as `params[:signer_access_code]`
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: {..} | nil }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -188,8 +185,7 @@ module Assinafy
       #
       # @param signer_id [String]
       # @param query     [String, nil] optional free-text search term; nil omits `search`
-      # @param params    [Hash] optional query parameters, such as `envelope_id` (only the members of this
-      #   envelope)
+      # @param params    [Hash] filters from {#list_as_workspace}. All requested tag IDs must match.
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: {..} | nil }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
@@ -210,7 +206,8 @@ module Assinafy
 
       # Sign multiple virtual-method documents in a single call.
       #
-      # Each document must be prepared for the "virtual" signature method.
+      # Each document must be virtual. If any requires an image, upload a signature first
+      # or the API returns 400 SignatureMissing.
       # @param scrolled_to_end [Boolean, nil] true only after scrolling to the end of every listed document
       #
       # @param document_ids       [Array<String>]
@@ -376,20 +373,16 @@ module Assinafy
       private
 
       def signer_query(params, explicit_code)
-        query = require_payload(params, 'Signer document query parameters').dup
-        embedded_codes = [
-          query.delete(:signer_access_code),
-          query.delete('signer_access_code'),
-          query.delete('signer-access-code')
-        ].compact
-        raw_code = explicit_code.nil? ? embedded_codes.first : explicit_code
+        query = document_filters(params)
+        embedded_codes = [query.delete('signer_access_code'), query.delete('signer-access-code')]
+        raw_code = explicit_code.nil? ? embedded_codes.compact.first : explicit_code
 
         [query, require_signer_access_code(raw_code)]
       end
 
       def workspace_query(params)
-        query = require_payload(params, 'Signer document query parameters')
-        if query.keys.any? { |key| %w[signer_access_code signer-access-code].include?(key.to_s) }
+        query = document_filters(params)
+        if query.key?('signer_access_code') || query.key?('signer-access-code')
           raise ValidationError.new('Workspace requests must not carry a signer access code')
         end
 

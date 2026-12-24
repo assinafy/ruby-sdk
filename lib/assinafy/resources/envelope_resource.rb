@@ -25,8 +25,8 @@ module Assinafy
       end
 
       # @param payload [Hash] EnvelopeCreateRequest with name, signers, documents and optional
-      #   message, reminder, max_total_credits and allow_handoff (one transfer of pending documents).
-      #   Each signer's optional `sign_as` applies to every document, including later additions.
+      #   message, reminder, max_total_credits, allow_handoff and require_signature_image.
+      #   The image requirement and each signer's `sign_as` apply to all documents, including later additions.
       # @param account_id_override [String, nil]
       # @param idempotency_key [String, nil] reuse after a lost response to avoid creating or charging twice
       # @return [Hash] DocumentEnvelope; notification failure does not undo creation
@@ -250,6 +250,7 @@ module Assinafy
       #   # => DocumentEnvelope, as returned by create, with the document appended
       def add_document(envelope_id, payload, account_id_override = nil)
         body = document_payload(payload)
+        validate_totals!([body])
         path = "#{envelope_path(envelope_id, account_id_override)}/documents"
         call('Failed to add envelope document') { http_post(path, body) }
       end
@@ -314,8 +315,11 @@ module Assinafy
 
       def create_payload(payload)
         body = body_params(require_payload(payload))
-        require_keys!(body, %w[name message reminder max_total_credits signers documents allow_handoff])
-        require_boolean(body['allow_handoff'], 'allow_handoff') if body.key?('allow_handoff')
+        require_keys!(body, %w[name message reminder max_total_credits signers documents allow_handoff
+                               require_signature_image])
+        %w[allow_handoff require_signature_image].each do |key|
+          require_boolean(body[key], key) if body.key?(key)
+        end
         validate_name!(body['name'])
         validate_message!(body['message'])
         require_one_of(body['reminder'], AssignmentResource::REMINDERS, 'reminder') if body.key?('reminder')
@@ -325,6 +329,7 @@ module Assinafy
           document_payload(document, body['signers'])
         end
         validate_membership!(body)
+        validate_totals!(body['documents'])
         body
       end
 
@@ -333,6 +338,18 @@ module Assinafy
         unique_ids!(body['documents'].map { |document| document['id'] }, 'documents')
         used = body['documents'].flat_map { |document| document['signer_ids'] }.uniq
         raise ValidationError.new('Every envelope signer must be on a document') unless used.sort == ids.sort
+      end
+
+      def validate_totals!(documents)
+        copies = documents.sum { |doc| doc.fetch('copy_receiver_ids', []).size }
+        raise ValidationError.new('An envelope supports at most 100 copy receivers') if copies > 100
+
+        fields = documents.sum do |doc|
+          next doc['signer_ids'].size unless doc['method'].to_s == 'collect'
+
+          doc['entries'].sum { |entry| entry['fields'].size }
+        end
+        raise ValidationError.new('An envelope supports at most 2000 fields') if fields > 2000
       end
 
       def bounded_items(value, label)

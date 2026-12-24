@@ -9,7 +9,8 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
   end
 
   it 'creates with a per-request idempotency header and preserves a zero credit ceiling' do
-    request_payload = payload.merge(reminder: 'daily', max_total_credits: 0, allow_handoff: false)
+    request_payload = payload.merge(reminder: 'daily', max_total_credits: 0, allow_handoff: false,
+                                    require_signature_image: true)
     request = stub_request(:post, base_url)
               .with(body:    request_payload.to_json,
                     headers: { 'X-Api-Key' => 'test-key', 'Idempotency-Key' => 'once' })
@@ -21,13 +22,15 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
 
   it 'estimates the same payload without creating an envelope' do
     cost = { 'total_credits' => 1.5, 'has_sufficient_resources' => true }
-    with_reminder = payload.merge(reminder: 'weekly', allow_handoff: true,
+    with_reminder = payload.merge(reminder: 'weekly', allow_handoff: true, require_signature_image: false,
                                   signers: [{ id: 'signer', sign_as: 'Witness' }])
     stub_request(:post, "#{base_url}/estimate-cost").with(body: with_reminder.to_json).to_return(api_envelope(cost))
     expect(resource.estimate_cost(with_reminder)).to eq(cost)
   end
 
-  it 'rejects non-boolean handoff settings before sending an envelope' do
+  it 'rejects non-boolean handoff and signature settings before sending an envelope' do
+    expect { resource.create(payload.merge(require_signature_image: 'true')) }
+      .to raise_error(Assinafy::ValidationError, /require_signature_image/)
     expect { resource.create(payload.merge(allow_handoff: 'false')) }
       .to raise_error(Assinafy::ValidationError, /allow_handoff/)
   end
@@ -123,6 +126,20 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
     end
   end
 
+  it 'counts virtual and positioned fields and copy recipients across documents' do
+    settings = { left: 0, top: 0, width: 1, height: 1, fontSize: 8 }
+    field = { signer_id: 'signer', field_id: 'f', display_settings: settings }
+    first = payload[:documents].first
+    second = first.merge(id: 'annex', method: 'collect', entries: [{ page_id: 'page', fields: [field] * 2000 }])
+    expect { resource.estimate_cost(payload.merge(documents: [first, second])) }
+      .to raise_error(Assinafy::ValidationError, /fields/)
+
+    first[:copy_receiver_ids] = Array.new(100) { |i| "c#{i}" }
+    second = first.merge(id: 'annex', copy_receiver_ids: ['other'])
+    expect { resource.create(payload.merge(documents: [first, second])) }
+      .to raise_error(Assinafy::ValidationError, /copy receivers/)
+  end
+
   it 'allows certificate signers on separate virtual documents but rejects sharing a document' do
     signers = [{ id: 'certificate', verification_method: 'DigitalCertificate' }, { id: 'signer' }]
     documents = [{ id: 'certificate-doc', signer_ids: ['certificate'] }, { id: 'doc', signer_ids: ['signer'] }]
@@ -165,6 +182,7 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
     time = (Time.now + 7200).utc.iso8601
     payload[:reminder] = 'daily'
     payload[:allow_handoff] = false
+    payload[:require_signature_image] = true
     request = stub_request(:post, base_url.sub('/envelopes', '/scheduled-sends'))
               .with(body: payload.merge(send_at: time).to_json) do |req|
                 !req.headers.key?('Idempotency-Key') && req.headers['X-Api-Key'] == 'test-key'

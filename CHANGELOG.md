@@ -2,6 +2,21 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.11.0] - 2026-12-24
+
+### Added
+
+- Reuse an idempotency key when creating an assignment on the same document.
+- Require a stored signature image for virtual signing on assignments, envelopes and template documents.
+- Configure failed invitation email alerts for users and workspaces.
+- Filter document lists and searches by multiple statuses and tag IDs.
+
+### Fixed
+
+- Reject overflowing field dimensions, oversized envelopes and invalid template document names before sending.
+- Include empty webhook payload arrays in the published Ruby type signatures.
+- Require Faraday 2.14.4 or later for JSON 3 responses and faraday-multipart 1.0.4 or later for uploads.
+
 ## [2.10.0] - 2026-12-22
 
 ### Added

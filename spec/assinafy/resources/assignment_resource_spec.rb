@@ -397,6 +397,67 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
   end
 
   describe '#create' do
+    it 'sends the key only on creation and keeps the signature requirement out of pricing' do
+      resource = described_class.new(connection)
+      path = "#{base_url}/documents/doc/assignments"
+      payload = { signers: ['s'], require_signature_image: false }.freeze
+      body = { method: 'virtual', signers: [{ id: 's' }] }
+      stub_request(:post, path).with(body:    body.merge(require_signature_image: false),
+                                     headers: { 'Idempotency-Key' => 'send-1' }).to_return(api_envelope({ id: 'a' }))
+      stub_request(:post, "#{path}/estimate-cost").with(body: body) do |req|
+        !req.headers.key?('Idempotency-Key')
+      end.to_return(api_envelope({ total_credits: 0 }))
+
+      expect(resource.create('doc', payload, idempotency_key: 'send-1')).to eq('id' => 'a')
+      expect(resource.create('doc', **payload, idempotency_key: 'send-1')).to eq('id' => 'a')
+      expect(resource.estimate_cost('doc', payload)).to eq('total_credits' => 0)
+      expect(connection.headers).not_to have_key('Idempotency-Key')
+    end
+
+    it 'keeps the image requirement on creation and surfaces missing images on both signing routes' do
+      client = Assinafy::Client.new(api_key: 'test-key')
+      body = { method: 'virtual', signers: [{ id: 's' }], require_signature_image: true }
+      stub_request(:post, "#{base_url}/documents/doc/assignments")
+        .with(body: body, headers: { 'Idempotency-Key' => 'send-1' }).to_return(api_envelope({ id: 'a' }))
+      request = body.merge('idempotency_key' => 'send-1')
+      assignment = client.assignments.create('doc', request)
+      error = json_response({ status: 400, code: 'SignatureMissing' }, status: 400)
+      query = { 'signer-access-code' => 'code' }
+      stub_request(:post, "#{base_url}/documents/doc/assignments/a")
+        .with(query: query, body: '[]') { |r| without_workspace_auth?(r) }.to_return(error)
+      stub_request(:put, "#{base_url}/signers/documents/sign-multiple")
+        .with(query: query, body: { document_ids: ['doc'] }) { |r| without_workspace_auth?(r) }.to_return(error)
+
+      expect { client.assignments.sign('doc', assignment.fetch('id'), [], signer_access_code: 'code') }
+        .to raise_error(Assinafy::ApiError) { |e| expect(e.error_code).to eq('SignatureMissing') }
+      expect { client.signer_documents.sign_multiple(['doc'], signer_access_code: 'code') }
+        .to raise_error(Assinafy::ApiError) { |e| expect(e.error_code).to eq('SignatureMissing') }
+    end
+
+    it 'validates the key and signature requirement before sending' do
+      resource = described_class.new(connection)
+      expect { resource.create('doc', signers: ['s'], idempotency_key: "first\nsecond") }
+        .to raise_error(Assinafy::ValidationError)
+      expect { resource.create('doc', signers: ['s'], require_signature_image: 'false') }
+        .to raise_error(Assinafy::ValidationError)
+    end
+
+    it 'keeps the conflict code and cost details without resubmitting an assignment' do
+      resource = described_class.new(connection)
+      body = { 'status' => 409, 'code' => 'CreditCeilingExceeded', 'total_credits' => 1.5, 'max_total_credits' => 1 }
+      busy = { 'status' => 409, 'code' => 'IdempotencyKeyInUse' }
+      request = stub_request(:post, "#{base_url}/documents/doc/assignments")
+                .with(headers: { 'Idempotency-Key' => 'send-1' })
+                .to_return(json_response(busy, status: 409), json_response(body, status: 409))
+      [busy, body].each do |error|
+        expect { resource.create('doc', { signers: ['s'], max_total_credits: 1 }, idempotency_key: 'send-1') }
+          .to raise_error(Assinafy::ApiError) do |e|
+            expect(e).to have_attributes(error_code: error['code'], response_data: error)
+          end
+      end
+      expect(request).to have_been_requested.twice
+    end
+
     it 'posts to /documents/{id}/assignments with normalised body' do
       stub_request(:post, "#{base_url}/documents/doc-1/assignments")
         .to_return(api_envelope({ 'id' => 'assignment-1' }))
@@ -892,6 +953,15 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
   end
 
   describe 'assignment preflight' do
+    it 'rejects collect positions outside the numeric range used to stamp a field' do
+      settings = { left: 0, top: 0, width: 20, height: 10, fontSize: 8 }
+      [{ fontSize: 10**400 }, { left: Float::MAX, width: Float::MAX }, { top: Float::INFINITY }].each do |bad|
+        field = { signer_id: 's', field_id: 'field', display_settings: settings.merge(bad) }
+        expect { described_class.build_payload(method: 'collect', entries: [{ page_id: 'page', fields: [field] }]) }
+          .to raise_error(Assinafy::ValidationError, /display_settings/)
+      end
+    end
+
     it 'rejects mismatched channels and malformed signer references' do
       [{ id: 'a', verification_method: 'Email', notification_methods: ['Whatsapp'] },
        { id: 'a', verification_method: false }, { id: 'a', notification_methods: false },
@@ -1017,12 +1087,14 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
 
     it 'reuses assignment normalization and sends a Unix schedule with a zoned deadline' do
       body = { method: 'virtual', signers: [{ id: 'signer', sign_as: 'Witness' }], reminder: 'weekly', send_at: send_at,
-               require_scroll_to_end: false, approvers: [{ id: 'reviewer' }], allow_handoff: true,
+               require_scroll_to_end: false, require_signature_image: true, allow_handoff: true,
+               approvers: [{ id: 'reviewer' }],
                expires_at: Time.at(send_at + 7200).utc.iso8601, max_total_credits: 0 }
       stub_request(:post, "#{base_url}/documents/doc/scheduled-sends")
         .with(body: body, headers: { 'X-Api-Key' => 'test-key' }).to_return(api_envelope({ status: 'pending' }))
       payload = { signers: [{ signer_id: 'signer', sign_as: 'Witness' }], reminder: 'weekly',
-                  require_scroll_to_end: false, approvers: [{ id: 'reviewer' }], allow_handoff: true,
+                  require_scroll_to_end: false, require_signature_image: true, allow_handoff: true,
+               approvers: [{ id: 'reviewer' }],
                   expires_at: send_at + 7200, max_total_credits: 0 }
       expect(resource.schedule('doc', payload, send_at: send_at)).to eq('status' => 'pending')
       expect(payload[:expires_at]).to eq(send_at + 7200)

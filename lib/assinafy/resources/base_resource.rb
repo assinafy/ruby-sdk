@@ -66,6 +66,20 @@ module Assinafy
         Utils.query_params(params)
       end
 
+      def document_filters(params, name = 'Document query parameters')
+        query = require_payload(params, name).transform_keys(&:to_s)
+        require_string(query['envelope_id'], 'Envelope ID') unless query['envelope_id'].nil?
+        require_one_of(query['method'], AssignmentResource::METHODS, 'method') unless query['method'].nil?
+        %w[status tags].each do |key|
+          values = query[key]
+          next unless values.is_a?(Array)
+
+          values.each { |value| require_string(value, key) }
+          query[key] = values.join(',')
+        end
+        query
+      end
+
       def stats_params(granularity, month)
         unless granularity.nil? || STATS_GRANULARITIES.include?(granularity)
           raise ValidationError.new('granularity must be monthly or daily')

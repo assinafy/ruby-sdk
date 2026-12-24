@@ -82,6 +82,12 @@ RSpec.describe Assinafy::Support::WebhookVerifier do
   end
 
   describe '#event_payload' do
+    it 'preserves an empty parameter list on deliveries without extra data' do
+      event = verifier.extract_event('{"event":"document_uploaded","payload":[],"object":{"id":"doc"}}')
+      expect(verifier.event_payload(event)).to eq([])
+      expect(verifier.event_data(event)).to eq([])
+    end
+
     it 'returns the event-specific payload snapshot' do
       expect(verifier.event_payload(event_hash)).to eq('user_name' => 'John Smith', 'user_email' => 'john@example.com')
     end

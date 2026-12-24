@@ -9,8 +9,8 @@ module Assinafy
     # See https://api.assinafy.com.br/v1/docs#assignment for the full
     # documentation of these endpoints.
     class AssignmentResource < BaseResource
-      OPTIONAL_FIELDS = %i[message expires_at reminder max_total_credits require_scroll_to_end allow_handoff
-                           approvers].freeze
+      OPTIONAL_FIELDS = %i[message expires_at reminder max_total_credits require_scroll_to_end
+                           require_signature_image allow_handoff approvers].freeze
       METHODS           = %w[virtual collect].freeze
       REMINDERS         = %w[daily weekly].freeze
       DIGITAL_CERTIFICATE_REQUIRES_VIRTUAL = 'digital_certificate_requires_virtual'
@@ -72,6 +72,7 @@ module Assinafy
         #   explicitly to configure their verification, notification, step, capacity or embedding.
         # @param payload [Hash]
         # @option payload [Boolean] :require_scroll_to_end require a scroll declaration when signing
+        # @option payload [Boolean] :require_signature_image require a stored signature for virtual signing
         # @option payload [Boolean] :allow_handoff allow one transfer by a verified Email or Whatsapp signer
         # @option payload [Array<Hash>] :approvers distinct contacts with id and optional verification_method
         #   (Email by default or Whatsapp). All must approve before the first signing step.
@@ -222,7 +223,7 @@ module Assinafy
             raise ValidationError.new('message must be a String', { message: payload[:message] })
           end
 
-          %i[require_scroll_to_end allow_handoff].each do |key|
+          %i[require_scroll_to_end require_signature_image allow_handoff].each do |key|
             require_boolean(payload[key], key) if payload.key?(key)
           end
           Utils.require_expiration(payload[:expires_at])
@@ -275,12 +276,15 @@ module Assinafy
 
           display = require_payload(field['display_settings'], 'display_settings')
 
-          %w[left top width height fontSize].each do |key|
+          total = %w[left top width height fontSize].sum do |key|
             value = display[key]
             valid = value.is_a?(Numeric) && value.real? && value.finite?
             valid &&= %w[left top].include?(key) ? value >= 0 : value > 0
             raise ValidationError.new("Invalid display_settings #{key}") unless valid
+
+            value.to_f
           end
+          raise ValidationError.new('Invalid display_settings dimensions') unless total.finite?
         end
 
         def extract_signer_refs(payload)
@@ -366,14 +370,10 @@ module Assinafy
             raise ValidationError.new('Signing steps must be supplied for every signer and be contiguous from 1')
           end
 
-          validate_certificate_steps!(signers)
-        end
-
-        def validate_certificate_steps!(signers)
-          step_counts = signers.map { |signer| signer[:step] || 1 }.tally
+          step_counts = steps.tally
           signers.each do |signer|
             next unless signer[:verification_method] == 'DigitalCertificate'
-            next if step_counts[signer[:step] || 1] == 1
+            next if step_counts[signer[:step]] == 1
 
             raise ValidationError.new('A DigitalCertificate signer must be alone in its signing step')
           end
@@ -427,7 +427,10 @@ module Assinafy
       # accepted virtual and collect payload shapes.
       #
       # @param document_id [String]
-      # @param payload     [Hash]
+      # @param payload [Hash] assignment fields, optionally including idempotency_key
+      # @param options [Hash] assignment fields as keywords
+      # @option options [String] :idempotency_key reuse for the same document after a lost response.
+      #   OAuth needs documents:read to retrieve the original assignment.
       # @return [Hash] the assignment object (resource, id, method, expires_at, message, signers[],
       #   items[], summary{signer_count, completed_count, signers[]}, signing_urls[], copy_receivers[])
       # @raise [Assinafy::ApiError] on an unsuccessful API response; `429` (`FreePlanEmailLimit`, with
@@ -436,10 +439,12 @@ module Assinafy
       # @raise [Assinafy::ValidationError] on invalid required input
       # @see POST /documents/{documentId}/assignments
       # @example Create a virtual assignment for one signer
-      #   resource.create("document-id", signers: %w[signer-id], message: "Please sign")
+      #   resource.create("document-id", signers: %w[signer-id], message: "Please sign",
+      #                   require_signature_image: true, idempotency_key: "send-1")
+      #   # Idempotency-Key: send-1
       #   # Request body the SDK sends:
       #   # { "method" => "virtual", "signers" => [{ "id" => "signer-id" }],
-      #   #   "message" => "Please sign" }
+      #   #   "require_signature_image" => true, "message" => "Please sign" }
       #   # => {
       #   #   "resource" => "assignment", "id" => "assignment-id",
       #   #   "document_id" => "document-id", "created_at" => "2026-06-05T21:21:19Z",
@@ -460,13 +465,15 @@ module Assinafy
       #   #   "signing_urls" => [{ "signer_id" => "signer-id",
       #   #     "url" => "https://app.assinafy.com.br/sign/document-id?email=signer%40example.com" }]
       #   # } # ... (see docs for full shape)
-      def create(document_id, payload)
-        doc_id = require_id(document_id, 'Document ID')
-        body   = self.class.build_payload(payload)
+      def create(document_id, payload = {}, **options)
+        doc_id  = require_id(document_id, 'Document ID')
+        params  = require_payload(payload).merge(options)
+        headers = idempotency_headers(params.fetch(:idempotency_key, params['idempotency_key']))
+        body    = self.class.build_payload(params)
 
         @logger.info("Creating assignment for document #{doc_id}")
 
-        call('Failed to create assignment') { http_post("documents/#{doc_id}/assignments", body) }
+        call('Failed to create assignment') { http_post("documents/#{doc_id}/assignments", body, headers: headers) }
       end
 
       # Schedule an assignment without creating or charging it now. Requires documents:write.
@@ -852,7 +859,8 @@ module Assinafy
       end
 
       # Submit signatures for an assignment as a signer.
-      # Virtual assignments send []; collect requires stored signature and initial images.
+      # Virtual assignments send []. A missing required signature image returns 400 SignatureMissing.
+      # Collect requires stored signature and initial images.
       # Omitted read-only/optional collect fields are filled or left empty by the API.
       # Use booleans for checkboxes, exact option text for choices, and numbers or text for numeric fields.
       # For optional items, nil sends JSON null and an omitted value stays absent.

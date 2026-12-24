@@ -29,8 +29,8 @@ Gem::Specification.new do |spec|
                        ['docs/API_REFERENCE.md', 'docs/GUIDE.md']
   spec.require_paths = ['lib']
 
-  spec.add_dependency 'faraday', '>= 2.14.3', '< 3.0'
-  spec.add_dependency 'faraday-multipart', '>= 1.0', '< 2.0'
+  spec.add_dependency 'faraday', '>= 2.14.4', '< 3.0'
+  spec.add_dependency 'faraday-multipart', '>= 1.0.4', '< 2.0'
 
   spec.add_development_dependency 'bundler-audit', '~> 0.9'
   spec.add_development_dependency 'rake', '~> 13.0'

@@ -6,6 +6,22 @@ RSpec.describe Assinafy::Resources::SignerDocumentResource do
   let(:resource)   { described_class.new(connection) }
 
   describe '#search' do
+    it 'uses the same filters for workspace and signer reads without mixing credentials' do
+      url = "#{base_url}/signers/signer/documents"
+      filters = { 'method' => 'virtual', 'status' => %w[uploaded metadata_ready], 'per_page' => 5 }
+      query = { 'method' => 'virtual', 'status' => 'uploaded,metadata_ready', 'per-page' => '5' }
+      stub_request(:get, url).with(query: query.merge('signer-access-code' => 'code')) do |req|
+        without_workspace_auth?(req)
+      end.to_return(api_envelope([]))
+      stub_request(:get, "#{url}/search")
+        .with(query: query.merge('tags' => 'a,b'), headers: { 'X-Api-Key' => 'test-key' })
+        .to_return(api_envelope([]))
+
+      expect(resource.list('signer', filters, signer_access_code: 'code')).to eq(data: [])
+      expect(resource.search_as_workspace('signer', nil, filters.merge(tags: %w[a b]))).to eq(data: [])
+      expect { resource.list_as_workspace('signer', envelope_id: []) }.to raise_error(Assinafy::ValidationError)
+    end
+
     it 'keeps a caller-supplied search filter when no query is given' do
       url = "#{base_url}/signers/signer-1/documents/search"
       stub_request(:get, url).with(query: { 'search' => 'from-params', 'signer-access-code' => 'code' })

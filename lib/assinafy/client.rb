@@ -172,6 +172,7 @@ module Assinafy
     # @param wait_for_ready [Boolean]        poll until the document is metadata-ready (default true)
     # @param expires_at     [String, Integer, nil] ISO 8601 date, timestamp or Unix seconds
     # @param copy_receivers [Array<String>, nil] signer IDs that only receive copies
+    # @param require_signature_image [Boolean, nil] require a stored signature image for virtual signing
     # @param require_scroll_to_end [Boolean, nil] require a scroll declaration before signing
     # @param approvers [Array<Hash>, nil] workspace contacts who must approve before signing starts
     # @param allow_handoff [Boolean, nil] permit a verified signer to transfer the request once
@@ -248,11 +249,12 @@ module Assinafy
                                       wait_for_ready: true, expires_at: nil,
                                       copy_receivers: nil, reminder: nil, account_id: nil,
                                       team_id: nil, max_total_credits: nil, require_scroll_to_end: nil,
-                                      approvers: nil, allow_handoff: nil)
+                                      require_signature_image: nil, approvers: nil, allow_handoff: nil)
       Validation.require_boolean(wait_for_ready, 'wait_for_ready')
       assignment_payload = { method: 'virtual', message: message, expires_at: expires_at,
                              copy_receivers: copy_receivers, reminder: reminder,
                              approvers: approvers, allow_handoff: allow_handoff,
+                             require_signature_image: require_signature_image,
                              max_total_credits: max_total_credits, require_scroll_to_end: require_scroll_to_end }
       contacts, options = preflight_workflow(signers, assignment_payload)
 

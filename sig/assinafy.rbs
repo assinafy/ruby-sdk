@@ -228,6 +228,7 @@ module Assinafy
     end
 
     class UserResource < BaseResource
+      DOCUMENT_EMAIL_CODES: Array[String]
       NOTIFICATION_PREFERENCE_CODES: Array[String]
       PUSH_PREFERENCE_CODES: Array[String]
 
@@ -429,7 +430,7 @@ module Assinafy
 
       def self.build_payload: (params payload, ?params options) -> Hash[String, untyped]
       def list: (?params params, ?String? account_id_override) -> list_result
-      def create: (String document_id, params payload) -> api_object
+      def create: (String document_id, ?params payload, ?idempotency_key: String?, **untyped options) -> api_object
       def estimate_cost: (String document_id, params payload) -> api_object
       def replacement_preview: (String document_id, String signer_id) -> api_object
       def replace_signer: (
@@ -533,10 +534,10 @@ module Assinafy
       def verify: (String payload, String? signature) -> bool
       def extract_event: (String payload) -> api_object?
       def event_type: (api_object? event) -> String?
-      def event_payload: (api_object? event) -> api_object?
+      def event_payload: (api_object? event) -> (api_object | Array[bot])?
       def event_object: (api_object? event) -> api_object
       def event_subject: (api_object? event) -> api_object
-      def event_data: (api_object? event) -> api_object
+      def event_data: (api_object? event) -> (api_object | Array[bot])
     end
   end
 
@@ -581,6 +582,7 @@ module Assinafy
       ?copy_receivers: Array[String]?,
       ?reminder: String?,
       ?require_scroll_to_end: bool?,
+      ?require_signature_image: bool?,
       ?approvers: Array[params]?,
       ?allow_handoff: bool?,
       ?account_id: String?,

@@ -196,7 +196,8 @@ RSpec.describe Assinafy::Resources::AccountResource do
   end
 
   describe 'notification policy' do
-    let(:policy) { { 'editable' => true, 'owners_receive_all' => false, 'events' => { 'SignerViewed' => false } } }
+    let(:events) { { 'SignerViewed' => false, 'SignerEmailFailed' => true } }
+    let(:policy) { { 'editable' => true, 'owners_receive_all' => false, 'events' => events } }
 
     it 'reads the workspace policy' do
       stub_request(:get, "#{base_url}/accounts/acc/notification-policy")
@@ -207,10 +208,10 @@ RSpec.describe Assinafy::Resources::AccountResource do
 
     it 'sends partial flags without dropping false' do
       stub_request(:put, "#{base_url}/accounts/acc/notification-policy")
-        .with(body: { 'events' => { 'SignerViewed' => false }, 'owners_receive_all' => false })
+        .with(body: { 'events' => events, 'owners_receive_all' => false })
         .to_return(api_envelope(policy))
 
-      expect(resource.update_notification_policy(events: { SignerViewed: false }, owners_receive_all: false))
+      expect(resource.update_notification_policy(events: events, owners_receive_all: false))
         .to eq(policy)
     end
 

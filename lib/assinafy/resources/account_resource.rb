@@ -9,6 +9,7 @@ module Assinafy
     # related endpoints.
     class AccountResource < BaseResource
       # List the accounts (workspaces) the authenticated user can access.
+      # An OAuth application receives only the selected workspace, with no additional scope required.
       #
       # @return [Hash{Symbol=>Array,nil}] `{ data: [Account, ...] }`
       #   (`meta` is omitted: this endpoint sends no pagination headers)
@@ -420,7 +421,8 @@ module Assinafy
       #   #   'DocumentCompleted' => true, 'SignerDeclined' => true, 'DocumentCancelled' => true,
       #   #   'DocumentAboutToExpire' => true, 'DocumentExpired' => true, 'DocumentExpirationReset' => true,
       #   #   'DocumentProcessingFailed' => true, 'TemplateProcessingFailed' => true,
-      #   #   'SignerWhatsappFailed' => true, 'ContractRenewalNotice' => true, 'ContractExpiring' => true,
+      #   #   'SignerWhatsappFailed' => true, 'SignerEmailFailed' => true,
+      #   #   'ContractRenewalNotice' => true, 'ContractExpiring' => true,
       #   #   'ContractExpired' => true, 'ContractRenewed' => true, 'SignerViewed' => false,
       #   #   'SignerSigned' => true, 'SignerIdentityReviewRequired' => true } }
       def notification_policy(account_id_override = nil)

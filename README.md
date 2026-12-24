@@ -44,6 +44,7 @@ O fluxo é authorization code com PKCE `S256`. Registre um callback HTTPS e, par
 ```ruby
 verifier = Assinafy::OAuth.generate_code_verifier
 state    = Assinafy::OAuth.generate_state
+session.merge!(verifier: verifier, state: state, issuer: Assinafy::OAuth::AUTHORIZATION_SERVER)
 
 url = Assinafy::OAuth.authorization_url(
   client_id:     ENV.fetch('ASSINAFY_CLIENT_ID'),
@@ -58,14 +59,20 @@ No callback, valide `state` e `iss` antes de ler `code` ou `error`; o emissor pa
 `https://auth.assinafy.com.br`. Troque o código uma única vez, em até 60 segundos:
 
 ```ruby
+state, issuer = session.delete(:state), session.delete(:issuer)
+raise 'Callback inválido' unless state && issuer && params[:state] == state && params[:iss] == issuer
+raise 'Autorização recusada' if params[:error]
+
 tokens = Assinafy::Client.new.oauth.exchange_code(
   code:          params.fetch(:code),
   client_id:     ENV.fetch('ASSINAFY_CLIENT_ID'),
-  code_verifier: verifier,
+  code_verifier: session.delete(:verifier),
   redirect_uri:  'https://app.example.com/oauth/callback'
 )
 
-oauth_client = Assinafy::Client.new(token: tokens.fetch('access_token'), account_id: 'workspace-id')
+access_token = tokens.fetch('access_token')
+workspace_id = Assinafy::Client.new(token: access_token).accounts.list.fetch(:data).first.fetch('id')
+oauth_client = Assinafy::Client.new(token: access_token, account_id: workspace_id)
 ```
 
 Persista workspace, escopos, expiração e tokens criptografados. `offline_access` solicita o refresh token, mas não
@@ -105,12 +112,17 @@ request = {
 cost       = client.assignments.estimate_cost(document.fetch('id'), request)
 raise 'Saldo insuficiente' unless cost.fetch('has_sufficient_resources')
 request[:max_total_credits] = cost.fetch('total_credits')
-assignment = client.assignments.create(document.fetch('id'), request)
+key = ENV.fetch('ASSINAFY_ASSIGNMENT_KEY') # Guarde uma chave única por envio.
+assignment = client.assignments.create(document.fetch('id'), request, idempotency_key: key)
 ```
+
+Se perder a resposta, repita apenas `assignments.create` com o mesmo documento e a mesma chave.
+O servidor devolve a solicitação existente sem cobrar ou convidar novamente. Com OAuth, peça
+`documents:read` e `documents:write`. Em caso de `409 IdempotencyKeyInUse`, aguarde antes de repetir.
 
 `Client#upload_and_request_signatures` executa upload, signatários e assignment numa chamada e valida todo o
 pedido, incluindo os métodos de cada signatário, antes da rede. Templates configurados usam `client.documents.create_from_template`; aguarde o estado
-`pending_signature` para ler o assignment gerado. `idempotency_key:` evita duplicar a criação após perda de resposta.
+`pending_signature` para ler o assignment gerado. Use uma chave própria para cada geração por template.
 
 Para restringir o acesso desde o envio, use `client.documents.upload('contrato.pdf', team_id: equipe_id)`.
 A mesma opção vale para `upload_and_request_signatures`. Com `templates:write`, use
@@ -185,6 +197,11 @@ para `number`. Campos opcionais podem ficar sem valor. Veja [campos e opções](
 O mesmo código autentica `documents.details`, o download original, thumbnails e páginas;
 expansões e artefatos renderizados com assinaturas continuam restritos à workspace.
 
+Para exigir uma imagem de assinatura em um documento `virtual`, use `require_signature_image: true` na criação
+ou no agendamento de assignments e envelopes, na geração por template ou em `upload_and_request_signatures`.
+Uma imagem já armazenada serve. Se faltar, `sign` e `sign_multiple` devolvem `400 SignatureMissing`.
+Use `signers.upload_signature` com PNG ou JPEG antes de assinar. Certificados digitais dispensam a imagem.
+
 Para exigir a rolagem até o fim, envie `require_scroll_to_end: true` na criação ou no agendamento do assignment.
 Consulte `assignments.signer_document(signer_access_code: codigo, expand: 'require_scroll_to_end')`.
 Só passe `scrolled_to_end: true` a `sign` ou `sign_multiple` após o signatário chegar ao fim de cada documento.
@@ -195,6 +212,9 @@ Assinatura embutida usa `embedded: true` em signatários Email/Whatsapp, origens
 Para obter a cópia certificada com o token do link recebido, use
 `client.signer_documents.download_certified_copy(token)`. Acrescente `pades: true` para o PDF com assinatura
 qualificada quando disponível.
+
+Use `SignerEmailFailed` em `users.update_notification_preferences` ou na política da conta para receber
+avisos de falha na entrega de convites por e-mail. Consulte o resultado em `documents.notification_history`.
 
 ## Webhooks e artefatos
 
@@ -224,6 +244,17 @@ Elimine duplicatas por `webhook-id`. O timestamp tem tolerância padrão de 300 
 o segredo da criação: a leitura exige chave de API; OAuth com `webhooks:write` pode rotacionar e guardar o novo
 segredo. `keep_previous: true` mantém ambos por 24 horas. Depois da certificação, use
 `documents.download`, `thumbnail`, `download_page`, `activities` e `verify` conforme o artefato.
+
+Ao receber `document_ready`, consulte o documento e baixe o PDF certificado. Para verificar o documento,
+use o código impresso no certificado ou o hash fornecido pela Assinafy.
+
+```ruby
+id = document.fetch('id')
+if client.documents.details(id).fetch('status') == 'certificated'
+  pdf = client.documents.download(id, 'certificated')
+  valid = client.documents.verify(ENV.fetch('ASSINAFY_SIGNATURE_HASH')).fetch('is_valid')
+end
+```
 
 ## Contratos, erros e recursos
 

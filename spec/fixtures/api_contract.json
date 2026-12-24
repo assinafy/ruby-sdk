@@ -3,8 +3,8 @@
   "api_version": "1.0.0",
   "path_count": 134,
   "operation_count": 175,
-  "schema_count": 72,
-  "canonical_sha256": "eaa8e3ad83503f36b8602f014973bdf25ec3152ac9988e210be10a4a3dd358da",
+  "schema_count": 73,
+  "canonical_sha256": "6b371f684f1a945f6fe8af3e59677adf27c344e2ad3340e7d1b686171c3acb04",
   "operations": [
     "DELETE /v1/accounts/{accountId}",
     "DELETE /v1/accounts/{accountId}/documents/{documentId}/tags/{tagId}",
@@ -235,6 +235,7 @@
     "PushPreferences",
     "ResendCostEstimate",
     "ScheduledSend",
+    "SendConflict",
     "Signer",
     "SignerIdentityReview",
     "SignerSelf",

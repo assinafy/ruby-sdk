@@ -13,10 +13,7 @@ tags, fields and signed webhooks.
 Run it on your server. Keep API keys, OAuth client secrets, refresh tokens and signer access codes out of mobile
 and browser bundles, logs and repositories.
 
-- **Integration guide:** [docs/GUIDE.md](docs/GUIDE.md), with every step in detail and the call for each resource
-- **API reference:** [docs/API_REFERENCE.md](docs/API_REFERENCE.md), with each operation mapped to its Ruby method,
-  authentication, parameters, request body, response and every schema
-- **Type signatures:** [sig/assinafy.rbs](sig/assinafy.rbs)
+[Integration guide](docs/GUIDE.md) · [API requests and responses](docs/API_REFERENCE.md) · [Ruby types](sig/assinafy.rbs)
 
 ## Installation
 
@@ -82,8 +79,9 @@ On the callback, compare `state` and `iss` with the stored values before reading
 the single-use code at once (it expires 60 seconds after consent) and never retry it:
 
 ```ruby
-raise 'not our authorization' unless params[:state] == session.delete(:state) &&
-                                     params[:iss] == session.delete(:issuer)
+state, issuer = session.delete(:state), session.delete(:issuer)
+raise 'Invalid callback' unless state && issuer && params[:state] == state && params[:iss] == issuer
+raise 'Authorization declined' if params[:error]
 
 tokens = Assinafy::Client.new.oauth.exchange_code(
   code:          params.fetch(:code),
@@ -91,7 +89,9 @@ tokens = Assinafy::Client.new.oauth.exchange_code(
   code_verifier: session.delete(:code_verifier),
   redirect_uri:  'https://app.example.com/oauth/callback'
 )
-user_client = Assinafy::Client.new(token: tokens.fetch('access_token'), account_id: 'workspace-id')
+access_token = tokens.fetch('access_token')
+workspace = Assinafy::Client.new(token: access_token).accounts.list.fetch(:data).first
+user_client = Assinafy::Client.new(token: access_token, account_id: workspace.fetch('id'))
 ```
 
 Persist the workspace, granted scopes, expiry and encrypted tokens. Each refresh returns a new refresh token valid
@@ -101,6 +101,7 @@ disconnect, revoke the latest refresh token:
 
 ```ruby
 connection.with_lock do
+  next if connection.expires_at > Time.now + 60
   tokens = Assinafy::Client.new.oauth.refresh(refresh_token: connection.refresh_token,
                                               client_id: ENV.fetch('ASSINAFY_CLIENT_ID'))
   connection.update!(access_token: tokens.fetch('access_token'), refresh_token: tokens.fetch('refresh_token'),
@@ -142,9 +143,13 @@ request = {
 cost = client.assignments.estimate_cost(document.fetch('id'), request)
 raise 'Insufficient resources' unless cost.fetch('has_sufficient_resources')
 request[:max_total_credits] = cost.fetch('total_credits')
-assignment = client.assignments.create(document.fetch('id'), request)
+key = ENV.fetch('ASSINAFY_ASSIGNMENT_KEY') # Persist one key per intended send.
+assignment = client.assignments.create(document.fetch('id'), request, idempotency_key: key)
 assignment['signing_urls'] # => [{ 'signer_id' => '...', 'url' => 'https://app.assinafy.com.br/sign/...' }]
 ```
+
+After a lost response, repeat only `assignments.create` with the same document and key. OAuth replay requires
+`documents:read` and `documents:write`. On `409 IdempotencyKeyInUse`, wait before reusing the key.
 
 `client.upload_and_request_signatures(source:, signers:, ...)` runs upload, signer creation and the assignment
 in one call; it validates the whole request, including each signer's methods, before uploading anything, and
@@ -187,6 +192,10 @@ steps and capacity locally. Set a capacity per envelope signer or template signi
 On an assignment, one contact can [sign in two capacities](docs/GUIDE.md#two-signing-capacities) with
 one invitation and charge. Repeat the exact ID with two different explicit capacities and matching settings.
 
+Set `require_signature_image: true` on an assignment, envelope, scheduled send, template document or the upload
+helper to require a stored signature for virtual signing. See [signature images](docs/GUIDE.md#signature-images)
+for `400 SignatureMissing` and the certificate exception.
+
 Set `require_scroll_to_end: true` when creating or scheduling an assignment to require
 [scroll confirmation](docs/GUIDE.md#scroll-confirmation). Read it with `assignments.signer_document`
 and `expand: 'require_scroll_to_end'`. Pass `scrolled_to_end: true` to `sign` or `sign_multiple` only after
@@ -227,15 +236,15 @@ client.scheduled_sends.list                    # also cancel(id) and send_now(id
 
 A template document starts `uploaded` with `assignment: nil`; follow it until `pending_signature`. Envelopes group
 up to 20 documents and 20 signers, and `envelopes.schedule` schedules one. Scheduling requires an active paid plan or contract.
-A scheduled send creates and charges
-nothing until delivery, one hour to 90 days ahead. Reuse the same idempotency key after a lost template or
-envelope creation response. Scheduled sends take no idempotency key.
+Scheduling sends nothing and charges nothing until delivery, one hour to 90 days ahead. Scheduled sends take no
+idempotency key. Reuse the same key after a lost template or envelope creation response.
 `max_total_credits` refuses a creation above the approved cost with `409 CreditCeilingExceeded`.
 
 On paid plans, `reminder: 'daily'` or `'weekly'` schedules at most five automatic reminders per Email signer.
 A signer stops them with `client.signers.stop_reminders(signer_access_code:)`; manual reminders and the deadline notice continue.
 
-`documents.set_watchers` adds up to ten contacts who receive the final status, `documents.signer_capacities` reads
+Enable `SignerEmailFailed` in email preferences and workspace policy for failed invitation alerts.
+`documents.set_watchers` replaces the list of up to ten contacts who receive the final status, `documents.signer_capacities` reads
 `sign_as`, and `documents.notification_history` reports delivery and opens.
 
 ### Embedded signing

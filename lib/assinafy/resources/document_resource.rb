@@ -92,7 +92,7 @@ module Assinafy
       # List documents for an account.
       #
       # @param params [Hash] `status`, `method`, `search`, `sort`, `tags`, `envelope_id`, `page`, `per_page`.
-      #   `tags` is a comma-separated String of tag IDs or an Array of them; documents must carry every tag.
+      #   Supply status and tags as arrays or comma-separated strings. Match any status and all tag IDs.
       # @param account_id_override [String, nil]
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { current_page:, per_page:, total:, last_page: } }`
       #
@@ -136,9 +136,7 @@ module Assinafy
       #   }
       def list(params = {}, account_id_override = nil)
         acc_id = account_id(account_id_override)
-        query  = require_payload(params, 'Query parameters').transform_keys(&:to_sym)
-        query[:tags] = query[:tags].join(',') if query[:tags].is_a?(Array)
-        require_string(query[:envelope_id], 'Envelope ID') unless query[:envelope_id].nil?
+        query  = document_filters(params)
 
         call_list('Failed to list documents') do
           http_get("accounts/#{acc_id}/documents", query)
@@ -149,7 +147,7 @@ module Assinafy
       # without the heavier per-document detail returned by {#list}.
       #
       # @param query [String, nil] optional free-text search term; nil omits `search`
-      # @param params [Hash] filters and pagination, including expand: 'awaiting_certification'
+      # @param params [Hash] filters from {#list}, plus expand: 'awaiting_certification'
       # @param account_id_override [String, nil]
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: {..} | nil }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -182,13 +180,12 @@ module Assinafy
       #   }
       def search(query = nil, params = {}, account_id_override = nil)
         acc_id = account_id(account_id_override)
-        filters = require_payload(params, 'Document search parameters').transform_keys(&:to_sym)
-        filters[:expand] = expansions(filters[:expand], %w[awaiting_certification])
-        require_string(filters[:envelope_id], 'Envelope ID') unless filters[:envelope_id].nil?
+        filters = document_filters(params, 'Document search parameters')
+        filters['expand'] = expansions(filters['expand'], %w[awaiting_certification])
         require_string(query, 'Search query') unless query.nil?
 
         call_list('Failed to search documents') do
-          http_get("accounts/#{acc_id}/documents/search", query.nil? ? filters : filters.merge(search: query))
+          http_get("accounts/#{acc_id}/documents/search", query.nil? ? filters : filters.merge('search' => query))
         end
       end
 
@@ -652,6 +649,7 @@ module Assinafy
       # @option options [Array<String>] :tags tag names to merge with the template defaults
       # @option options [String, Integer, nil] :expires_at ISO 8601 date/time or Unix seconds
       # @option options [String] :team_id file the generated document under this team
+      # @option options [Boolean] :require_signature_image require a signature image for virtual signing
       # @option options [String] :idempotency_key sent as Idempotency-Key, never in the JSON body;
       #   also accepted in a full payload Hash, with options taking precedence
       # @param account_id_override  [String, nil]
@@ -698,6 +696,7 @@ module Assinafy
         acc_id  = account_id(account_id_override)
         options = require_payload(options, 'Template document options').transform_keys(&:to_s)
         body    = template_body(signers_or_payload, options, require_signer_id: true)
+        require_string(body['name'], 'Document name') if body.key?('name')
         require_id(body['team_id'], 'Team ID') if body.key?('team_id')
         tag_names(body['tags'], allow_empty: true) if body.key?('tags')
         headers = idempotency_headers(body.delete('idempotency_key'))
@@ -713,7 +712,8 @@ module Assinafy
       #
       # @param template_id          [String]
       # @param signers_or_payload   [Array<Hash>, Hash] signers with required +role_id+ and
-      #   optional +verification_method+, +notification_methods+ and +sign_as+. Signer IDs are optional
+      #   optional +verification_method+, +notification_methods+ and +sign_as+. A full payload may
+      #   include +require_signature_image+, which does not affect cost. Signer IDs are optional
       # @param account_id_override  [String, nil]
       # @return [Hash] cost breakdown with current account balances
       #
@@ -746,12 +746,13 @@ module Assinafy
       def estimate_cost_from_template(template_id, signers_or_payload, account_id_override = nil)
         tmpl_id = require_id(template_id, 'Template ID')
         acc_id  = account_id(account_id_override)
-        signers = template_body(signers_or_payload).fetch('signers').map do |signer|
+        body = template_body(signers_or_payload).slice('signers', 'require_signature_image')
+        body['signers'].map! do |signer|
           signer.slice('role_id', 'verification_method', 'notification_methods', 'sign_as')
         end
 
         call('Failed to estimate cost from template') do
-          http_post("accounts/#{acc_id}/templates/#{tmpl_id}/documents/estimate-cost", { signers: signers })
+          http_post("accounts/#{acc_id}/templates/#{tmpl_id}/documents/estimate-cost", body)
         end
       end
 
@@ -1161,8 +1162,7 @@ module Assinafy
         validate_template_signers!(body['signers'], require_signer_id)
         Utils.require_expiration(body['expires_at'])
         normalised = AssignmentResource.build_payload(
-          { signers: body['signers'], message: body['message'],
-            max_total_credits: body['max_total_credits'] },
+          body.slice('signers', 'message', 'max_total_credits', 'require_signature_image'),
           allow_signers_without_id: true, validate_steps: false
         )
         body['signers'].zip(normalised['signers']).each { |signer, ref| signer.merge!(ref) }

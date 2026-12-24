@@ -115,11 +115,12 @@ module Assinafy
       end
 
       # The event-specific data snapshot (the documented top-level `payload`).
-      # May be `nil` for events that carry no extra params (e.g.
-      # `document_uploaded`).
+      # Events without extra parameters can carry an empty Array or nil.
       #
       # @param event [Hash, nil]
-      # @return [Hash, nil]
+      # @return [Hash, Array, nil]
+      # @example
+      #   verifier.event_payload({ 'event' => 'document_uploaded', 'payload' => [] }) # => []
       def event_payload(event)
         return nil unless event.is_a?(Hash)
 
@@ -153,7 +154,7 @@ module Assinafy
       #   this returns `payload` and falls back to `object` for convenience.
       #
       # @param event [Hash, nil]
-      # @return [Hash]
+      # @return [Hash, Array]
       def event_data(event)
         return {} unless event.is_a?(Hash)
 
