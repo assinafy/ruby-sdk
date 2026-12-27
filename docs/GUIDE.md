@@ -853,7 +853,7 @@ client.accounts.update_member_credentials(member_id, api_key: false, oauth_grant
 ```ruby
 client.users.me # => { 'user' => AuthUser, 'accounts' => [AuthAccount] }. OAuth apps use oauth.userinfo.
 client.users.stats(granularity: 'daily', month: '2026-06')  # cross-account KPI rows
-client.users.notification_preferences                 # returns all sixteen email preferences
+client.users.notification_preferences                 # returns every email preference
 client.users.update_notification_preferences(PlanLimitNear: false, PlanLimitReached: true)
 client.users.push_preferences                        # eight phone-push preferences; separate from email
 client.users.update_push_preferences(SignerViewed: false) # partial request; returns the full push map

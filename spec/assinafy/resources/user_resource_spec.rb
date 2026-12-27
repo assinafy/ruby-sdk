@@ -54,6 +54,7 @@ RSpec.describe Assinafy::Resources::UserResource do
         TemplateProcessingFailed
         SignerWhatsappFailed
         SignerEmailFailed
+        FormSubmitted
         ContractRenewalNotice
         ContractExpiring
         ContractExpired
@@ -87,13 +88,15 @@ RSpec.describe Assinafy::Resources::UserResource do
       expect(result['SignerDeclined']).to be(false)
     end
 
-    it 'accepts failed invitation emails only in email preferences' do
-      body = { 'SignerEmailFailed' => false }
-      stub_request(:put, "#{base_url}/users/self/notification-preferences")
-        .with(body: body).to_return(api_envelope(preferences.merge(body)))
+    %w[SignerEmailFailed FormSubmitted].each do |code|
+      it "accepts #{code} only in email preferences" do
+        body = { code => false }
+        stub_request(:put, "#{base_url}/users/self/notification-preferences")
+          .with(body: body).to_return(api_envelope(preferences.merge(body)))
 
-      expect(resource.update_notification_preferences(body)).to include(body)
-      expect { resource.update_push_preferences(body) }.to raise_error(Assinafy::ValidationError)
+        expect(resource.update_notification_preferences(body)).to include(body)
+        expect { resource.update_push_preferences(body) }.to raise_error(Assinafy::ValidationError)
+      end
     end
 
     it 'accepts contract lifecycle preferences' do

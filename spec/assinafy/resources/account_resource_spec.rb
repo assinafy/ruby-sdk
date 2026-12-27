@@ -196,7 +196,7 @@ RSpec.describe Assinafy::Resources::AccountResource do
   end
 
   describe 'notification policy' do
-    let(:events) { { 'SignerViewed' => false, 'SignerEmailFailed' => true } }
+    let(:events) { { 'SignerViewed' => false, 'SignerEmailFailed' => true, 'FormSubmitted' => false } }
     let(:policy) { { 'editable' => true, 'owners_receive_all' => false, 'events' => events } }
 
     it 'reads the workspace policy' do

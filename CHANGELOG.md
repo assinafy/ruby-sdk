@@ -2,6 +2,12 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [Unreleased]
+
+### Added
+
+- Accept `FormSubmitted` in the email settings of users and workspaces.
+
 ## [2.11.0] - 2026-12-24
 
 ### Added
