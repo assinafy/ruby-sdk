@@ -665,7 +665,7 @@ secret = endpoint.fetch('secret') # returned once on creation; store it immediat
 (Unix seconds), and, when signing is enabled, `webhook-signature`. Any `2xx` is success. Network failures,
 timeouts, `408`, `429` and `5xx` get up to six attempts about ten minutes apart; other statuses are final.
 After ten failed deliveries in a row the endpoint pauses. Probes follow after 3, 15 and 60 minutes, then every
-six hours; success releases queued events oldest first. Updating its URL or setting `is_active: true` also lifts
+six hours; while the endpoint is active, success releases queued events oldest first. Updating its URL or setting `is_active: true` also lifts
 the pause. `retry_dispatch` sends now; `test_endpoint` sends a separate `webhook_test` without changing the pause.
 Delivery history is retained for seven days and captures the first 2000 response-body characters.
 

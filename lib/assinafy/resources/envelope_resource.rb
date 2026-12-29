@@ -42,7 +42,9 @@ module Assinafy
       #   #   "documents": [{ "id": "document-id", "signer_ids": ["signer-id"] }] }
       #   # => { 'resource' => 'envelope', 'id' => 'envelope-id', 'name' => 'Contract', 'message' => nil,
       #   #      'documents' => [{ 'id' => 'document-id', 'position' => 1, 'name' => 'contract.pdf',
-      #   #        'status' => 'pending_signature', 'artifacts' => {}, 'signers' => [] }],
+      #   #        'status' => 'pending_signature', 'signers' => [],
+      #   #        'artifacts' => {
+      #   #          'original' => 'https://api.assinafy.com.br/v1/documents/document-id/download/original' } }],
       #   #      'counts' => { 'pending_signature' => 1 }, 'signing_urls' => [],
       #   #      'created_at' => '2026-11-11T12:00:00Z' }
       def create(payload, account_id_override = nil, idempotency_key: nil)

@@ -2,6 +2,14 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.12.1] - 2026-12-29
+
+### Changed
+
+- Document field values, stored field positions, artifact URLs and contract amendment terms by type in the API reference.
+- Document that an assignment item's `signer` is `null` once the contact is deleted.
+- Complete the response examples for envelopes, contract amendments and webhook deliveries.
+
 ## [2.12.0] - 2026-12-29
 
 ### Added

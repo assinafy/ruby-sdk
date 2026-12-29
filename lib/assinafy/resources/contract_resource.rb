@@ -81,8 +81,8 @@ module Assinafy
       #   #   'metadata' => { 'crm_stage' => 'won' },
       #   #   'external_references' => [{ 'system' => 'hubspot', 'id' => '98765' }],
       #   #   'amendments' => [{
-      #   #     'resource' => 'document_contract_amendment', 'document_id' => 'amendment-id',
-      #   #     'document_name' => 'Amendment 1.pdf', 'parent_document_id' => 'document-id',
+      #   #     'document_id' => 'amendment-id', 'document_name' => 'Amendment 1.pdf',
+      #   #     'parent_document_id' => 'document-id',
       #   #     'relation_type' => 'amendment', 'number' => 1, 'status' => 'applied',
       #   #     'document_status' => 'certificated', 'apply_error' => nil, 'currency' => 'BRL',
       #   #     'terms' => { 'value' => 130000, 'end_date' => '2028-06-30' },
