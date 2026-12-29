@@ -9,7 +9,8 @@ module Assinafy
     class TemplateResource < BaseResource
       # List templates with pagination metadata.
       #
-      # @param params [Hash] `search`, `status`, `tags`, `sort`, `page` and `per_page` filters
+      # @param params [Hash] `search`, `status`, `tags`, `sort`, `page` and `per_page` filters, and
+      #   `expand: 'default_document_tags'` for the tags each new document gets
       # @param account_id_override [String, nil]
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [Template, ...], meta: { current_page:, per_page:, ... } }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response

@@ -260,6 +260,16 @@ cert_signer = client.signers.create(
 # ...or later: client.signers.update(signer['id'], government_id: '...')
 ```
 
+Pass `idempotency_key:` to `documents.upload`, `signers.create`, `fields.create`, `tags.create`, `teams.create` or
+`accounts.create` when a lost response could make your application repeat the call. Store a unique key per item and
+reuse it: the API returns the item created first instead of a duplicate, or `404` if it was deleted since. With OAuth,
+the token also needs the resource's `read` scope; without it the key is ignored and a repeat creates a duplicate.
+
+```ruby
+client.documents.upload({ file_path: './contract.pdf' }, idempotency_key: 'order-42-upload')
+client.signers.create(full_name: 'Example Signer', email: 'signer@example.com', idempotency_key: 'order-42-signer')
+```
+
 ### 3. Choose verification and notification methods
 
 Each assignment signer has a **verification method** (how they prove identity before signing) and a
@@ -341,10 +351,13 @@ Use each contact ID once unless the signer has [two capacities](#two-signing-cap
 
 For collect estimates the SDK counts distinct field signers and supplies the default pricing descriptor
 for each inferred signer. A method-only estimate needs one descriptor per signer. Template estimates
-send role IDs, methods, capacities and the optional `require_signature_image` flag. Keep names, email addresses, team IDs and idempotency keys for creation.
+send role IDs, methods, capacities, steps, embedding and the `require_signature_image`, `hide_signers` and
+`hide_signer_count` flags. Keep names, email addresses, team IDs and idempotency keys for creation.
 
-Bind a distinct signer to each `Signer` role. Supply a `CopyReceiver` entry only for someone who should receive
-a copy. Fill `Editor` fields through `editor_fields`. Processing creates the assignment after upload.
+Bind at least one signer to each `Signer` role. Several distinct contacts can sign in one role, with an entry
+each. Supply a `CopyReceiver` entry only for someone who should receive
+a copy. Fill `Editor` fields through `editor_fields: [{ field_id: 'field-id', value: 'Text' }]`; a value is text, a
+number or `true`. Processing creates the assignment after upload.
 
 ```ruby
 role_signer = {
@@ -412,6 +425,23 @@ For `collect`, set `sign_as` on each field belonging to that contact and place a
 capacity. Use one capacity per envelope signer or template signing role. An envelope applies it to later
 documents too. Template copy receivers ignore it.
 
+#### Hidden signers
+
+On a paid plan, `hide_signers: true` keeps signers from seeing one another, and `hide_signer_count: true` also
+withholds how many there are. Use them on assignments, envelopes, scheduled sends, template documents and
+`upload_and_request_signatures`. They cannot be combined with a `DigitalCertificate` signer.
+
+```ruby
+request = { method: 'virtual', signers: %w[signer-a signer-b], hide_signers: true, hide_signer_count: true }
+client.assignments.estimate_cost(document_id, request) # 403 PlanRestricted when the plan does not include it
+client.assignments.create(document_id, request, idempotency_key: key)
+# => { ..., 'hide_signers' => true, 'hide_signer_count' => true }
+```
+
+The workspace, approvers and copy receivers still see everyone. Signers still see who sent the document, even when the
+sender also signs, and a signer who watches the document is told who declined. Names written in the document itself
+stay visible.
+
 #### Approvals and recipient changes
 
 On a paid plan, use `approvers` to require review before the first signing step. Include at least one
@@ -436,6 +466,8 @@ using the participant's access code. The SDK sends only the `signer-access-code`
 ```ruby
 workflow = client.signers.workflow(signer_access_code: code)
 # => { 'role' => 'approver', 'handoff' => nil }
+# or { 'role' => 'signer', 'handoff' => { 'documents' => [{ 'id' => 'doc-a', 'name' => 'contract.pdf' }],
+#                                         'channels' => ['Email'], 'credits' => 0 } }
 if workflow.fetch('role') == 'approver' && approved_by_participant
   client.signers.approve(signer_access_code: code, scrolled_to_end: reached_end)
 end
@@ -448,12 +480,12 @@ signer_access_code: code)` stops the document. Everyone must approve before sign
 A verified Email or Whatsapp signer can transfer once if `workflow['handoff']` is present. Show the
 pending documents and channels to the signer. Submit their confirmed list in order and include the
 recipient details for the original channels. A successful transfer expires the old pending links.
-The original invitation prices apply. An envelope transfer covers all remaining eligible documents
+The original channels apply at the prices in effect at the transfer. An envelope transfer covers all remaining eligible documents
 for one invitation charge.
 
 ```ruby
 client.signers.handoff(
-  signer_access_code: code, document_ids: ['doc-a', 'doc-b'],
+  signer_access_code: code, document_ids: workflow['handoff']['documents'].map { |document| document['id'] },
   full_name: 'Alex Lee', email: 'alex@example.com', reason: 'New contact'
 )
 ```
@@ -464,6 +496,8 @@ The SDK sends its ID as `signer_id` in the body. The original participant stays 
 
 ```ruby
 preview = client.assignments.replacement_preview('doc-a', 'original-id')
+# => { 'documents' => [{ 'id' => 'doc-a', 'name' => 'contract.pdf' }, { 'id' => 'doc-b', 'name' => 'annex.pdf' }],
+#      'channels' => ['Email'], 'credits' => 0 }
 # After confirming the displayed list and price
 client.assignments.replace_signer(
   'doc-a', 'original-id', document_ids: ['doc-a', 'doc-b'],
@@ -472,8 +506,8 @@ client.assignments.replace_signer(
 ```
 
 Replacement preserves existing signatures and fields. On a `409`, read the workflow or preview again
-and ask the participant or sender to confirm the current state. The API describes these five success
-responses without formal JSON schemas. The SDK returns the unwrapped result and leaves all returned keys intact.
+and ask the participant or sender to confirm the current state. `approve`, `handoff` and `replace_signer`
+return `[]` on success.
 
 ### 6. The signer experience
 
@@ -760,7 +794,7 @@ client.accounts.list                                  # { data: [...] } — no p
 client.accounts.get                                   # the current account (or pass an id)
 client.accounts.get(expand: 'signing_features')        # includes available signing features
 client.accounts.create(name: 'Acme Inc.')
-client.accounts.update({ name: 'Acme Renamed' })
+client.accounts.update({ name: 'Acme Renamed', primary_color: '112233' })
 client.accounts.delete(force: true, account_id_override: 'account-id')
 client.accounts.theme                                 # { account_name, primary_color, secondary_color, logo }
 client.accounts.stats(granularity: 'monthly', month: '2026-06')  # account KPI rows
@@ -952,6 +986,7 @@ client.documents.verify('signature-hash')
 client.documents.public_info('document-id')
 client.documents.send_token('document-id', recipient: 'signer@example.com')
 client.documents.list_tags('document-id')
+client.documents.list_tags('document-id', expand: %w[in_use documents_count])
 client.documents.replace_tags('document-id', ['Contracts', 'Sales'])
 client.documents.append_tags('document-id', ['Urgent'])
 client.documents.detach_tag('document-id', 'tag-id')
@@ -981,7 +1016,8 @@ document expansions and `artifact: 'certificated'` still require workspace authe
 ### Envelopes
 
 One envelope can hold up to 2,000 fields and 100 copy recipients across its documents.
-Each virtual document counts one field per signer. Later additions inherit `require_signature_image`.
+Each virtual document counts one field per signer. Later additions inherit `require_signature_image` and the
+hidden-signer options. All documents must belong to the same team, or to none.
 
 Send up to 20 prepared documents to up to 20 existing signers in one invitation. Each document retains its own
 assignment, status and artifacts. All envelope signers sign in parallel; no `step` is accepted.
@@ -1130,15 +1166,18 @@ client.signers.create(full_name: 'Bob Costa',  phone: '+5500000000000')  # phone
 client.signers.create(full_name: 'Carla Lima', email: 'carla@example.com', government_id: '00000000000')
 client.signers.validate_create!(full_name: 'Alice Silva', email: 'alice@example.com')  # no request
 client.signers.get('signer-id')
-client.signers.list(search: 'alice', per_page: 50)  # returns { data:, meta: }
+client.signers.list(search: 'alice', sort: '-updated_at', per_page: 50)  # returns { data:, meta: }
 client.signers.update('signer-id', full_name: 'Alice S.', government_id: '00000000000')
+client.signers.update('signer-id', email: 'new@example.com', cancel_previous_links: true)
 client.signers.delete('signer-id')
 client.signers.find_by_email('alice@example.com')   # case-insensitive; nil when no match
 ```
 
 `signers.update` changes only supplied fields. Explicit `nil` or `''` clears email, WhatsApp number or
 government ID; full_name cannot be cleared. Verified channels on unfinished requests cannot change, and changing
-an unverified channel invalidates old invitation links. `confirm_data` only reads email, WhatsApp number and terms;
+an unverified channel invalidates old invitation links. Certificate and biometric links open without a typed code and
+keep working unless you send `cancel_previous_links: true`; then resend the notification to deliver the new link. A
+signer who has already signed keeps their link. `confirm_data` only reads email, WhatsApp number and terms;
 name/government-ID changes belong in workspace signer updates.
 
 ### Signers (self-service, signer-access-code)
@@ -1184,6 +1223,7 @@ client.assignments.create(
   method:  'collect',
   signers: [{ id: 'signer-1' }],
   entries: [{ page_id: 'page-id', fields: [{ signer_id: 'signer-1', field_id: 'field-id',
+                                             field_name: 'Job title', field_required: false, # this document only
                                              display_settings: { left: 100, top: 100, width: 240,
                                                                  height: 48, fontSize: 16 } }] }]
 )
@@ -1264,6 +1304,7 @@ includes the envelope's remaining documents.
 
 ```ruby
 client.templates.list(search: 'contract', status: 'Ready', tags: 'tag-a,tag-b', sort: '-updated_at', per_page: 25)
+client.templates.list(expand: 'default_document_tags') # tags each new document gets
 client.templates.get('template-id')
 client.templates.create({ file_path: './contract.pdf' })   # multipart upload, up to 25 MB
 client.templates.create({ buffer: pdf_bytes, file_name: 'contract.pdf' })
@@ -1274,7 +1315,7 @@ client.templates.download_page('template-id', 'page-id')   # binary image bytes
 
 `get`, `create`, `update`, `delete`, and `download_page` are supported by the deployed API beyond the OpenAPI
 document. `create` requires a source file; the template name defaults to the file's name. Template generation
-needs one entry per role, using a distinct existing signer ID or an `email`/`name` pair;
+needs at least one entry per `Signer` role, using a distinct existing signer ID or an `email`/`name` pair;
 `role_id` comes from the template's `roles`. Cost estimation requires `role_id` but can omit the signer ID.
 
 ### Tags
@@ -1283,11 +1324,12 @@ needs one entry per role, using a distinct existing signer ID or an `email`/`nam
 client.tags.list(search: 'contract', expand: 'in_use,documents_count,templates_count,default_for_templates_count')
 client.tags.create(name: 'Contracts', color: 'ff8800')  # a leading # is stripped before sending
 client.tags.update('tag-id', name: 'Sales Contracts', color: nil)  # nil clears the color
-client.tags.delete('tag-id')              # fails with 409 if the tag is in use
+client.tags.delete('tag-id')              # 409 TagInUse while a document or template has it
 client.tags.delete('tag-id', force: true) # detaches from documents/templates first
 ```
 
-Tag names allow up to 64 characters after trimming and collapsing whitespace. Reading `in_use` or
+Tag names allow up to 64 characters after trimming and collapsing whitespace, and are unique ignoring case and
+accents. Reading `in_use` or
 `documents_count` and deleting a tag require visibility of every team.
 
 ### Fields
@@ -1406,3 +1448,5 @@ All inherit a `#context` Hash with debugging metadata.
 Use `ApiError#error_code` for actionable refusals such as `PlanRestricted`, `InsufficientScope`,
 `ContractChanged`, or `CreditCeilingExceeded`. Field validation details remain in `response_data['errors']`,
 an array of `{ 'field' => ..., 'code' => ..., 'message' => ... }`; localized messages are for display, not branching.
+On `429`, wait `retry_after` seconds. The exception is `FreePlanEmailLimitExceeded`: the invitations exceed a whole
+day's limit on the free plan, so send to fewer signers. `DocumentClosed` is also final.

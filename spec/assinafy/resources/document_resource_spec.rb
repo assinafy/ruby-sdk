@@ -392,6 +392,14 @@ RSpec.describe Assinafy::Resources::DocumentResource do
 
       expect(resource.list_tags('doc-1').first['id']).to eq('tag-1')
     end
+
+    it 'requests usage counts and rejects unknown expansions' do
+      stub_request(:get, "#{base_url}/accounts/acc/documents/doc-1/tags")
+        .with(query: { expand: 'in_use,documents_count' }).to_return(api_envelope([{ 'documents_count' => 3 }]))
+
+      expect(resource.list_tags('doc-1', expand: %w[in_use documents_count])).to eq([{ 'documents_count' => 3 }])
+      expect { resource.list_tags('doc-1', expand: 'owner') }.to raise_error(Assinafy::ValidationError, /expand/)
+    end
   end
 
   describe '#replace_tags' do
@@ -669,13 +677,50 @@ RSpec.describe Assinafy::Resources::DocumentResource do
   end
 
   describe 'workflow input validation' do
-    it 'rejects reusing a template role or signer across entries' do
-      expect do
-        resource.create_from_template('template', [{ role_id: 'a', id: 'signer' }, { role_id: 'b', id: 'signer' }])
-      end.to raise_error(Assinafy::ValidationError, /distinct id/)
-      expect do
-        resource.estimate_cost_from_template('template', [{ role_id: 'a' }, { role_id: 'a' }])
-      end.to raise_error(Assinafy::ValidationError, /distinct role_id/)
+    it 'lets a signer also be the copy receiver but not fill one role twice' do
+      signers = [{ role_id: 'a', id: 'signer' }, { role_id: 'b', id: 'signer' }]
+      stub_request(:post, "#{base_url}/accounts/acc/templates/template/documents")
+        .with(body: { signers: signers }).to_return(api_envelope({ id: 'doc' }))
+      expect(resource.create_from_template('template', signers)).to eq('id' => 'doc')
+      expect { resource.create_from_template('template', [signers.first] * 2) }
+        .to raise_error(Assinafy::ValidationError, /distinct signer IDs/)
+    end
+
+    it 'requires a name to bind a template role by email' do
+      expect { resource.create_from_template('template', [{ role_id: 'a', email: 'a@example.com' }]) }
+        .to raise_error(Assinafy::ValidationError, /name/)
+    end
+
+    it 'prices several contacts in one role with their steps, embedding and hidden signers' do
+      body = { signers: [{ role_id: 'a', verification_method: 'Email', step: 1 },
+                         { role_id: 'a', step: 2, embedded: true }], hide_signers: true, hide_signer_count: false }
+      stub_request(:post, "#{base_url}/accounts/acc/templates/template/documents/estimate-cost")
+        .with(body: body).to_return(api_envelope({ total_credits: 0 }))
+      expect(resource.estimate_cost_from_template('template', body)).to eq('total_credits' => 0)
+    end
+
+    it 'leaves a copy receiver certificate method to the server when signers are hidden' do
+      body = { signers: [{ role_id: 'copy', verification_method: 'DigitalCertificate' }], hide_signers: true }
+      stub_request(:post, "#{base_url}/accounts/acc/templates/template/documents/estimate-cost")
+        .with(body: body).to_return(api_envelope({ total_credits: 0 }))
+      expect(resource.estimate_cost_from_template('template', body)).to eq('total_credits' => 0)
+      count_only = { signers: body[:signers], hide_signer_count: true }
+      expect { resource.estimate_cost_from_template('template', count_only) }
+        .to raise_error(Assinafy::ValidationError, /hide_signer_count/)
+    end
+
+    it 'sends text, numeric and checked editor values and rejects anything else' do
+      signers = [{ role_id: 'role', id: 'signer' }]
+      fields = ['text', 0, 1.5, true].map { |value| { field_id: 'field', value: value } }
+      stub_request(:post, "#{base_url}/accounts/acc/templates/template/documents")
+        .with(body: { signers: signers, editor_fields: fields }).to_return(api_envelope({ id: 'doc' }))
+      expect(resource.create_from_template('template', signers, editor_fields: fields)).to eq('id' => 'doc')
+
+      [false, '', [], Float::NAN].each do |value|
+        expect do
+          resource.create_from_template('template', signers, editor_fields: [{ field_id: 'field', value: value }])
+        end.to raise_error(Assinafy::ValidationError)
+      end
     end
 
     it 'rejects template signers without required role or signer IDs' do
@@ -738,7 +783,7 @@ RSpec.describe Assinafy::Resources::DocumentResource do
         ] }
         path = "#{base_url}/accounts/acc/templates/template"
         stub_request(:post, "#{path}/documents").with(body: body).to_return(api_envelope({ 'id' => 'doc' }))
-        priced = body['signers'].map { |ref| ref.except('id', 'step') }
+        priced = body['signers'].map { |ref| ref.except('id') }
         stub_request(:post, "#{path}/documents/estimate-cost")
           .with(body: { 'signers' => priced }).to_return(api_envelope({ 'total_credits' => 1 }))
 

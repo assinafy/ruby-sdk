@@ -45,6 +45,11 @@ module Assinafy
       # @param payload [Hash]
       # @option payload [String] :name                    required display name
       # @option payload [String] :notification_sender_type `"User"` or `"Account"`
+      # @option payload [String] :primary_color           hex color without `#`
+      # @option payload [String] :secondary_color         hex color without `#`
+      # @param options [Hash] the same fields as keywords
+      # @option options [String] :idempotency_key sent as the Idempotency-Key header; reuse it after a lost
+      #   response to get the account created by the first request instead of a second one
       # @return [Hash] the created account (envelope `data` unwrapped)
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
@@ -63,13 +68,14 @@ module Assinafy
       #     'secondary_color' => nil,
       #     'created_at' => '2026-07-20T15:53:33Z'
       #   }
-      def create(payload)
-        body = body_params(require_payload(payload, 'Account payload'))
-        require_string(body['name'], 'name')
+      def create(payload = {}, **options)
+        params, headers = creation_request(payload, options, 'Account payload')
+        body = body_params(params)
+        require_string(body['name'], 'name', max_length: 255)
         validate_sender_type!(body)
 
         call('Failed to create account') do
-          http_post('accounts', body)
+          http_post('accounts', body, headers: headers)
         end
       end
 
@@ -136,10 +142,10 @@ module Assinafy
       #   }
       def update(payload, account_id_override = nil)
         acc_id = account_id(account_id_override)
-        body   = body_params(require_payload(payload, 'Account payload'))
+        body   = nullable_body(require_payload(payload, 'Account payload'), %w[primary_color secondary_color])
         raise ValidationError.new('Account payload must change at least one field') if body.empty?
 
-        require_string(body['name'], 'name') if body.key?('name')
+        require_string(body['name'], 'name', max_length: 255) if body.key?('name')
         require_boolean(body['require_mfa'], 'require_mfa') if body.key?('require_mfa')
         validate_sender_type!(body)
 
@@ -575,6 +581,7 @@ module Assinafy
         raise ValidationError.new('Provide at least one identity field') if body.empty?
 
         body.except('address').each { |key, value| require_string(value, key) }
+        require_string(body['name'], 'name', max_length: 255) if body.key?('name')
         Utils.require_email(body['email']) if body.key?('email')
         validate_address!(body['address']) if body.key?('address')
         path = "accounts/#{account_id(account_id_override)}/customer"

@@ -25,8 +25,9 @@ module Assinafy
       end
 
       # @param payload [Hash] EnvelopeCreateRequest with name, signers, documents and optional
-      #   message, reminder, max_total_credits, allow_handoff and require_signature_image.
-      #   The image requirement and each signer's `sign_as` apply to all documents, including later additions.
+      #   message, reminder, max_total_credits, allow_handoff, require_signature_image, hide_signers and
+      #   hide_signer_count. These settings and each signer's `sign_as` apply to all documents, including
+      #   later additions. Every document must belong to the same team, or to none.
       # @param account_id_override [String, nil]
       # @param idempotency_key [String, nil] reuse after a lost response to avoid creating or charging twice
       # @return [Hash] DocumentEnvelope; notification failure does not undo creation
@@ -316,7 +317,7 @@ module Assinafy
       def create_payload(payload)
         body = body_params(require_payload(payload))
         require_keys!(body, %w[name message reminder max_total_credits signers documents allow_handoff
-                               require_signature_image])
+                               require_signature_image hide_signers hide_signer_count])
         %w[allow_handoff require_signature_image].each do |key|
           require_boolean(body[key], key) if body.key?(key)
         end
@@ -325,8 +326,9 @@ module Assinafy
         require_one_of(body['reminder'], AssignmentResource::REMINDERS, 'reminder') if body.key?('reminder')
         Utils.require_credit_ceiling(body['max_total_credits'])
         body['signers'] = bounded_items(body['signers'], 'signers').map { |signer| envelope_signer(signer) }
+        privacy = body.slice('hide_signers', 'hide_signer_count')
         body['documents'] = bounded_items(body['documents'], 'documents').map do |document|
-          document_payload(document, body['signers'])
+          document_payload(document, body['signers'], privacy)
         end
         validate_membership!(body)
         validate_totals!(body['documents'])
@@ -366,7 +368,7 @@ module Assinafy
         AssignmentResource.build_payload(signers: [signer]).fetch('signers').first
       end
 
-      def document_payload(payload, signers = nil)
+      def document_payload(payload, signers = nil, privacy = {})
         body = body_params(require_payload(payload, 'Envelope document'))
         allowed = %w[id method entries signer_ids expires_at copy_receiver_ids]
         allowed << 'max_total_credits' unless signers
@@ -382,7 +384,7 @@ module Assinafy
         deadline = deadline.to_i if deadline.is_a?(Float) && deadline.finite?
         AssignmentResource.build_payload(
           { method: body.fetch('method', 'virtual'), signers: selected, entries: body['entries'],
-            expires_at: deadline, copy_receiver_ids: body['copy_receiver_ids'] }, require_signers: true
+            expires_at: deadline, copy_receiver_ids: body['copy_receiver_ids'], **privacy }, require_signers: true
         )
         Utils.require_credit_ceiling(body['max_total_credits'])
         body

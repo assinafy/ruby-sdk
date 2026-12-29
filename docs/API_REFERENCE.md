@@ -1,7 +1,7 @@
 # Assinafy Ruby SDK API Reference
 
-> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-24 from
-> `https://api.assinafy.com.br/v1/docs/openapi.json` (134 paths, 175 operations, 73 schemas).
+> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-29 from
+> `https://api.assinafy.com.br/v1/docs/openapi.json` (134 paths, 175 operations, 75 schemas).
 > `scripts/check_api_contract.rb` validates contract compatibility weekly. The four Authentication operations
 > (login and password management) are intentionally not wrapped: integrations
 > authenticate with an API key or an OAuth client created in the Assinafy app.
@@ -45,7 +45,7 @@ A signer access code always travels separately from workspace credentials.
 | Method | Path | Ruby SDK method | Authentication | Parameters | Request body | Success wire response |
 | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/v1/accounts/{accountId}` | `AccountResource#get` | `X-Api-Key` or OAuth (`account:read`) | path `accountId*`: string<br>query `expand`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Account`](#account) } |
-| PUT | `/v1/accounts/{accountId}` | `AccountResource#update` | `X-Api-Key` | path `accountId*`: string | required; `application/json` object { `name`: string; `notification_sender_type`: string (`"User"`, `"Account"`); `require_mfa`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Account`](#account) } |
+| PUT | `/v1/accounts/{accountId}` | `AccountResource#update` | `X-Api-Key` | path `accountId*`: string | required; `application/json` object { `name`: string (max length: 255); `primary_color`: string or null; `secondary_color`: string or null; `notification_sender_type`: string (`"User"`, `"Account"`); `require_mfa`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Account`](#account) } |
 | DELETE | `/v1/accounts/{accountId}` | `AccountResource#delete` | `X-Api-Key` | path `accountId*`: string | optional; `application/json` object { `force`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | GET | `/v1/accounts/{accountId}/theme` | `AccountResource#theme` | `X-Api-Key` or OAuth (`account:read`) | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`AccountTheme`](#accounttheme) } |
 | GET | `/v1/accounts/{accountId}/usage` | `AccountResource#usage` | `X-Api-Key` | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`AccountUsage`](#accountusage) } |
@@ -53,11 +53,11 @@ A signer access code always travels separately from workspace credentials.
 | POST | `/v1/accounts/{accountId}/logo` | `AccountResource#upload_logo` | `X-Api-Key` | path `accountId*`: string | required; `multipart/form-data` object { `file*`: string (format: binary) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `mime_type*`: string or null; `version*`: integer; `updated_at*`: string or null (format: date-time) } } |
 | DELETE | `/v1/accounts/{accountId}/logo` | `AccountResource#delete_logo` | `X-Api-Key` | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> (max items: 0) } |
 | GET | `/v1/accounts` | `AccountResource#list` | `X-Api-Key` or OAuth (no scope required) | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Account`](#account)> } |
-| POST | `/v1/accounts` | `AccountResource#create` | `X-Api-Key` | None | required; `application/json` object { `name*`: string; `notification_sender_type`: string (`"User"`, `"Account"`) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Account`](#account) } |
+| POST | `/v1/accounts` | `AccountResource#create` | `X-Api-Key` | header `Idempotency-Key`: string | required; `application/json` object { `name*`: string (max length: 255); `primary_color`: string or null; `secondary_color`: string or null; `notification_sender_type`: string (`"User"`, `"Account"`) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Account`](#account) } |
 | GET | `/v1/documents/{documentId}/activities` | `DocumentResource#activities` | `X-Api-Key` or OAuth (`documents:read`) | path `documentId*`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentActivity`](#documentactivity)> } |
 | GET | `/v1/assignments` | `AssignmentResource#list` | `X-Api-Key` or OAuth (`documents:read`) | query `accountId`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Assignment`](#assignment)> } |
-| POST | `/v1/documents/{documentId}/assignments` | `AssignmentResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `allow_handoff`: boolean; `approvers`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`) }>; `method`: string (`"virtual"`, `"collect"`); `signers`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `embedded`: boolean; `step`: integer (min: 1); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }>; `entries`: Array<object { `page_id*`: string; `fields*`: Array<object { `signer_id*`: string; `field_id*`: string; `display_settings*`: [`DisplaySettings`](#displaysettings); `sign_as`: string (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }> }>; `message`: string; `expires_at`: string or integer or null; `copy_receiver_ids`: Array<string>; `reminder`: string or null (`"daily"`, `"weekly"`); `require_scroll_to_end`: boolean or null; `require_signature_image`: boolean or null; `max_total_credits`: number or null (min: 0) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
-| POST | `/v1/documents/{documentId}/assignments/estimate-cost` | `AssignmentResource#estimate_cost` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `allow_handoff`: boolean; `approvers`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`) }>; `method`: string (`"virtual"`, `"collect"`); `signers`: Array<object { `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`); `step`: integer (min: 1); `embedded`: boolean; `id`: string; `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> }>; `entries`: Array<object> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
+| POST | `/v1/documents/{documentId}/assignments` | `AssignmentResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `allow_handoff`: boolean or null; `approvers`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`) }>; `method`: string (`"virtual"`, `"collect"`); `signers`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `embedded`: boolean; `step`: integer (min: 1); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }>; `signer_ids`: Array<string>; `entries`: Array<object { `page_id*`: string; `fields*`: Array<object { `signer_id*`: string; `field_id*`: string; `display_settings*`: [`DisplaySettings`](#displaysettings); `field_name`: string or null (max length: 255); `field_required`: boolean or null; `sign_as`: string (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }> }>; `message`: string; `expires_at`: string or integer or null; `copy_receiver_ids`: Array<string>; `reminder`: string or null (`"daily"`, `"weekly"`); `require_scroll_to_end`: boolean or null; `require_signature_image`: boolean or null; `hide_signers`: boolean or null; `hide_signer_count`: boolean or null; `max_total_credits`: number or null (min: 0) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
+| POST | `/v1/documents/{documentId}/assignments/estimate-cost` | `AssignmentResource#estimate_cost` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `allow_handoff`: boolean or null; `approvers`: Array<object { `id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`) }>; `hide_signers`: boolean or null; `hide_signer_count`: boolean or null; `method`: string (`"virtual"`, `"collect"`); `signers*`: Array<object { `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`); `step`: integer (min: 1); `embedded`: boolean; `id`: string; `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1) }> (min items: 1); `entries`: Array<object> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
 | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` | `AssignmentResource#resend_notification` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `is_sent`: boolean; `document_id`: string; `signer_id`: string } } |
 | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost` | `AssignmentResource#estimate_resend_cost` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`ResendCostEstimate`](#resendcostestimate) } |
 | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/reset-expiration` | `AssignmentResource#reset_expiration` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string<br>path `assignmentId*`: string | required; `application/json` object { `expires_at*`: string or integer or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
@@ -66,22 +66,22 @@ A signer access code always travels separately from workspace credentials.
 | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/review` | `AssignmentResource#decide_identity_review` | `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | required; `application/json` object { `decision*`: string (`"Approved"`, `"Rejected"`); `note`: string or null (max length: 2000) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`SignerIdentityReview`](#signeridentityreview) } |
 | GET | `/v1/documents/{documentId}/signer-capacities` | `DocumentResource#signer_capacities` | `X-Api-Key` or OAuth (`documents:read`) | path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<object { `signer_id*`: string; `sign_as*`: string (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }> } |
 | GET | `/v1/accounts/{accountId}/customer` | `AccountResource#identity` | `X-Api-Key` | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`AccountIdentity`](#accountidentity) } |
-| PUT | `/v1/accounts/{accountId}/customer` | `AccountResource#update_identity` | `X-Api-Key` | path `accountId*`: string | required; `application/json` object { `name`: string; `taxpayer_id`: string; `phone_number`: string; `email`: string (format: email); `municipal_inscription`: string; `state_inscription`: string; `company`: string; `address`: object { `line1`: string; `line2`: string; `house_number`: string; `neighborhood`: string; `city`: string; `state`: string; `postal_code`: string } } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`AccountIdentity`](#accountidentity) } |
+| PUT | `/v1/accounts/{accountId}/customer` | `AccountResource#update_identity` | `X-Api-Key` | path `accountId*`: string | required; `application/json` object { `name`: string (max length: 255); `taxpayer_id`: string; `phone_number`: string (max length: 32); `email`: string (format: email); `municipal_inscription`: string (max length: 64); `state_inscription`: string (max length: 64); `company`: string (max length: 255); `address`: object { `line1`: string (max length: 255); `line2`: string (max length: 255); `house_number`: string (max length: 32); `neighborhood`: string (max length: 128); `city`: string (max length: 128); `state`: string (max length: 2); `postal_code`: string (max length: 16) } } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`AccountIdentity`](#accountidentity) } |
 | GET | `/v1/accounts/{accountId}/contracts` | `ContractResource#list` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `status`: Array<string (`"draft"`, `"active"`, `"expired"`, `"terminated"`)><br>query `counterparty`: string<br>query `search`: string<br>query `end_date_from`: string (format: date)<br>query `end_date_to`: string (format: date)<br>query `ending_within_days`: integer (min: 0) (max: 3650)<br>query `external_system`: string<br>query `external_id`: string<br>query `sort`: string<br>query `expand`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentContract`](#documentcontract)> } |
 | GET | `/v1/accounts/{accountId}/documents/{documentId}/contract` | `ContractResource#get` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentContract`](#documentcontract) or [`DocumentContractAmendment`](#documentcontractamendment) } |
 | PUT | `/v1/accounts/{accountId}/documents/{documentId}/contract` | `ContractResource#update` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | required; `application/json` [`DocumentContractInput`](#documentcontractinput) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentContract`](#documentcontract) or [`DocumentContractAmendment`](#documentcontractamendment) } |
 | GET | `/v1/accounts/{accountId}/documents/{documentId}/contract/related` | `ContractResource#related` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>path `documentId*`: string<br>query `expand`: string (`"document"`) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentContract`](#documentcontract) } |
-| POST | `/v1/accounts/{accountId}/documents/{documentId}/contract/renew` | `ContractResource#renew` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | optional; `application/json` object { `end_date`: string or null (format: date); `value`: number or null; `term`: integer (min: 1); `updated_at`: string (format: date-time) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentContract`](#documentcontract) } |
-| POST | `/v1/accounts/{accountId}/documents/{documentId}/contract/terminate` | `ContractResource#terminate` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | optional; `application/json` object { `reason`: string or null (max length: 500); `updated_at`: string (format: date-time) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentContract`](#documentcontract) } |
+| POST | `/v1/accounts/{accountId}/documents/{documentId}/contract/renew` | `ContractResource#renew` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | optional; `application/json` object { `end_date`: string or null (format: date); `value`: number or null (min: 0) (max: 9999999999999.99); `term`: integer (min: 1); `updated_at`: string or null (format: date-time) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentContract`](#documentcontract) } |
+| POST | `/v1/accounts/{accountId}/documents/{documentId}/contract/terminate` | `ContractResource#terminate` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | optional; `application/json` object { `reason`: string or null (max length: 500); `updated_at`: string or null (format: date-time) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentContract`](#documentcontract) } |
 | GET | `/v1/accounts/{accountId}/documents` | `DocumentResource#list` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `status`: string<br>query `envelope_id`: string<br>query `method`: string (`"virtual"`, `"collect"`)<br>query `search`: string<br>query `tags`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document)> } |
-| POST | `/v1/accounts/{accountId}/documents` | `DocumentResource#upload` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string | required; `multipart/form-data` object { `file*`: string (format: binary); `team_id`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
+| POST | `/v1/accounts/{accountId}/documents` | `DocumentResource#upload` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>header `Idempotency-Key`: string | required; `multipart/form-data` object { `file*`: string (format: binary); `team_id`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
 | GET | `/v1/accounts/{accountId}/documents/search` | `DocumentResource#search` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `expand`: string (`"awaiting_certification"`)<br>query `search`: string<br>query `status`: string<br>query `envelope_id`: string<br>query `method`: string (`"virtual"`, `"collect"`)<br>query `tags`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document)> } |
 | GET | `/v1/documents/statuses` | `DocumentResource#statuses` | `X-Api-Key` or OAuth (`documents:read`) | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentStatus`](#documentstatus)> } |
 | GET | `/v1/documents/{documentId}` | `DocumentResource#details` | `X-Api-Key` or OAuth (`documents:read`) or signer access code | path `documentId*`: string<br>query `expand`: Array<string (`"envelope_id"`, `"envelope"`)> | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
 | DELETE | `/v1/documents/{documentId}` | `DocumentResource#delete` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string<br>query `unassigned_only`: boolean | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | PATCH | `/v1/documents/{documentId}` | `DocumentResource#rename` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `name*`: string (max length: 255) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
 | PUT | `/v1/documents/{documentId}/cancel` | `DocumentResource#cancel` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
-| GET | `/v1/documents/{documentId}/download/{artifactName}` | `DocumentResource#download` | `X-Api-Key` or OAuth (`documents:read`) or signer access code | path `documentId*`: string<br>path `artifactName*`: string (`"original"`, `"certificated"`, `"certificate-page"`, `"pades"`, `"bundle"`) | None | `200` `application/pdf` string (format: binary) |
+| GET | `/v1/documents/{documentId}/download/{artifactName}` | `DocumentResource#download` | `X-Api-Key` or OAuth (`documents:read`) or signer access code | path `documentId*`: string<br>path `artifactName*`: string (`"original"`, `"certificated"`, `"certificate-page"`, `"pades"`, `"bundle"`) | None | `200` `application/pdf` string (format: binary); `application/zip` string (format: binary) |
 | GET | `/v1/documents/{documentSignatureHash}/verify` | `DocumentResource#verify` | Public | path `documentSignatureHash*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentVerification`](#documentverification) } |
 | PUT | `/v1/documents/{documentId}/team` | `DocumentResource#set_team` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `team_id*`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
 | GET | `/v1/accounts/{accountId}/document-retention` | `AccountResource#document_retention` | `X-Api-Key` | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentRetentionSetting`](#documentretentionsetting) } |
@@ -90,7 +90,7 @@ A signer access code always travels separately from workspace credentials.
 | PUT | `/v1/documents/{documentId}/retention/keep` | `DocumentResource#keep` | `X-Api-Key` | path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentRetention`](#documentretention) } |
 | GET | `/v1/accounts/{accountId}/document-retention/hidden` | `AccountResource#hidden_documents` | `X-Api-Key` | path `accountId*`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 100) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`HiddenDocument`](#hiddendocument)> } |
 | PUT | `/v1/accounts/{accountId}/document-retention/hidden/{documentId}/restore` | `AccountResource#restore_hidden_document` | `X-Api-Key` | path `accountId*`: string<br>path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentRetention`](#documentretention) } |
-| GET | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#list_tags` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
+| GET | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#list_tags` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>path `documentId*`: string<br>query `expand`: Array<string (`"in_use"`, `"documents_count"`, `"templates_count"`, `"default_for_templates_count"`)> | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
 | PUT | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#replace_tags` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | required; `application/json` object { `tags`: Array<string> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
 | POST | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#append_tags` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | required; `application/json` object { `tags`: Array<string> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
 | DELETE | `/v1/accounts/{accountId}/documents/{documentId}/tags/{tagId}` | `DocumentResource#detach_tag` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string<br>path `tagId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `detached`: boolean } } |
@@ -113,11 +113,11 @@ A signer access code always travels separately from workspace credentials.
 | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/cancel` | `EnvelopeResource#cancel` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `envelopeId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<object { `id*`: string; `status*`: string; `cancelled*`: boolean }> } |
 | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` | `EnvelopeResource#resend_notification` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `envelopeId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `is_sent*`: boolean; `envelope_id*`: string; `signer_id*`: string } } |
 | POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` | `EnvelopeResource#estimate_resend_cost` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `envelopeId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`ResendCostEstimate`](#resendcostestimate) } |
-| POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents` | `EnvelopeResource#add_document` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `envelopeId*`: string | required; `application/json` [`EnvelopeDocumentRequest`](#envelopedocumentrequest) plus object { `max_total_credits`: number (min: 0) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentEnvelope`](#documentenvelope) } |
+| POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents` | `EnvelopeResource#add_document` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `envelopeId*`: string | required; `application/json` [`EnvelopeDocumentRequest`](#envelopedocumentrequest) plus object { `max_total_credits`: number or null (min: 0) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentEnvelope`](#documentenvelope) } |
 | DELETE | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` | `EnvelopeResource#remove_document` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `envelopeId*`: string<br>path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentEnvelope`](#documentenvelope) } |
 | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/team` | `EnvelopeResource#set_team` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `envelopeId*`: string | required; `application/json` object { `team_id*`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentEnvelope`](#documentenvelope) } |
 | GET | `/v1/accounts/{accountId}/fields` | `FieldResource#list` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `include_inactive`: boolean<br>query `include_standard`: boolean | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Field`](#field)> } |
-| POST | `/v1/accounts/{accountId}/fields` | `FieldResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string | required; `application/json` object { `name*`: string; `type*`: string; `choices`: Array<string>; `display`: string or null (`"menu"`, `"radio"`); `regex`: string or null; `is_required`: boolean; `is_active`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Field`](#field) } |
+| POST | `/v1/accounts/{accountId}/fields` | `FieldResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `name*`: string; `type*`: string; `choices`: Array<string>; `display`: string or null (`"menu"`, `"radio"`); `regex`: string or null; `is_required`: boolean; `is_active`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Field`](#field) } |
 | GET | `/v1/accounts/{accountId}/fields/{fieldId}` | `FieldResource#get` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>path `fieldId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Field`](#field) } |
 | PUT | `/v1/accounts/{accountId}/fields/{fieldId}` | `FieldResource#update` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `fieldId*`: string | required; `application/json` object { `name`: string; `type`: string; `is_required`: boolean; `choices`: Array<string>; `display`: string or null (`"menu"`, `"radio"`); `regex`: string or null; `is_active`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Field`](#field) } |
 | DELETE | `/v1/accounts/{accountId}/fields/{fieldId}` | `FieldResource#delete` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `fieldId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
@@ -134,19 +134,19 @@ A signer access code always travels separately from workspace credentials.
 | GET | `/v1/oauth/userinfo` | `OAuthResource#userinfo` | OAuth bearer token (`openid`) | None | None | `200` `application/json` object { `sub`: string; `name`: string or null; `email`: string or null (format: email); `email_verified`: boolean or null } |
 | GET | `/v1/documents/{documentId}/thumbnail` | `DocumentResource#thumbnail` | `X-Api-Key` or OAuth (`documents:read`) or signer access code | path `documentId*`: string<br>query `artifact`: string | None | `200` `image/*` string (format: binary) |
 | GET | `/v1/documents/{documentId}/pages/{pageId}/download` | `DocumentResource#download_page` | `X-Api-Key` or OAuth (`documents:read`) or signer access code | path `documentId*`: string<br>path `pageId*`: string<br>query `artifact`: string | None | `200` `image/*` string (format: binary) |
-| GET | `/v1/public/documents/{documentId}` | `DocumentResource#public_info` | Public | path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
-| PUT | `/v1/public/documents/{documentId}/send-token` | `DocumentResource#send_token` | Public | path `documentId*`: string | required; `application/json` object { `channel*`: string (`"email"`); `recipient*`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `document`: object { `resource`: string; `id`: string; `name`: string; `page_count`: integer; `created_by`: string }; `channel`: string; `recipient`: string } } |
+| GET | `/v1/public/documents/{documentId}` | `DocumentResource#public_info` | Public | path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`PublicDocument`](#publicdocument) } |
+| PUT | `/v1/public/documents/{documentId}/send-token` | `DocumentResource#send_token` | Public | path `documentId*`: string | required; `application/json` object { `channel*`: string (`"email"`); `recipient*`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `document`: [`PublicDocument`](#publicdocument); `channel`: string; `recipient`: string } } |
 | GET | `/v1/users/self/push-preferences` | `UserResource#push_preferences` | `X-Api-Key` | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`PushPreferences`](#pushpreferences) } |
 | PUT | `/v1/users/self/push-preferences` | `UserResource#update_push_preferences` | `X-Api-Key` | None | required; `application/json` [`PushPreferences`](#pushpreferences) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`PushPreferences`](#pushpreferences) } |
-| POST | `/v1/documents/{documentId}/scheduled-sends` | `AssignmentResource#schedule` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `send_at*`: string (format: date-time) or integer; `method`: string (`"virtual"`, `"collect"`); `signers*`: Array<object>; `require_scroll_to_end`: boolean or null; `require_signature_image`: boolean or null; `expires_at`: string (format: date-time) or integer or null }; additional values: any | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`ScheduledSend`](#scheduledsend) } |
+| POST | `/v1/documents/{documentId}/scheduled-sends` | `AssignmentResource#schedule` | `X-Api-Key` or OAuth (`documents:write`) | path `documentId*`: string | required; `application/json` object { `send_at*`: string (format: date-time) or integer; `method`: string (`"virtual"`, `"collect"`); `signers*`: Array<object { `id`: string; `step`: integer (min: 1) }>; `require_scroll_to_end`: boolean or null; `require_signature_image`: boolean or null; `hide_signers`: boolean or null; `hide_signer_count`: boolean or null; `expires_at`: string (format: date-time) or integer or null }; additional values: any | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`ScheduledSend`](#scheduledsend) } |
 | GET | `/v1/accounts/{accountId}/scheduled-sends` | `ScheduledSendResource#list` | `X-Api-Key` or OAuth (`documents:read` + `documents:write`) | path `accountId*`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50)<br>query `document_id`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`ScheduledSend`](#scheduledsend)> } |
 | POST | `/v1/accounts/{accountId}/scheduled-sends` | `EnvelopeResource#schedule` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string | required; `application/json` [`EnvelopeCreateRequest`](#envelopecreaterequest) plus object { `send_at*`: string (format: date-time) or integer } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`ScheduledSend`](#scheduledsend) } |
 | PUT | `/v1/accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel` | `ScheduledSendResource#cancel` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `scheduledSendId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`ScheduledSend`](#scheduledsend) } |
 | PUT | `/v1/accounts/{accountId}/scheduled-sends/{scheduledSendId}/send` | `ScheduledSendResource#send_now` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `scheduledSendId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`ScheduledSend`](#scheduledsend) } |
-| GET | `/v1/accounts/{accountId}/signers` | `SignerResource#list` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `search`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Signer`](#signer)> } |
-| POST | `/v1/accounts/{accountId}/signers` | `SignerResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string | required; `application/json` object { `full_name*`: string; `email`: string (format: email); `whatsapp_phone_number`: string; `government_id`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Signer`](#signer) } |
+| GET | `/v1/accounts/{accountId}/signers` | `SignerResource#list` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `search`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Signer`](#signer)> } |
+| POST | `/v1/accounts/{accountId}/signers` | `SignerResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `full_name*`: string (max length: 255); `email`: string or null (format: email) (max length: 254); `whatsapp_phone_number`: string or null (max length: 255); `government_id`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Signer`](#signer) } |
 | GET | `/v1/accounts/{accountId}/signers/{signerId}` | `SignerResource#get` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Signer`](#signer) } |
-| PUT | `/v1/accounts/{accountId}/signers/{signerId}` | `SignerResource#update` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `signerId*`: string | required; `application/json` object { `full_name`: string; `email`: string (format: email); `whatsapp_phone_number`: string; `government_id`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Signer`](#signer) } |
+| PUT | `/v1/accounts/{accountId}/signers/{signerId}` | `SignerResource#update` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `signerId*`: string | required; `application/json` object { `full_name`: string (max length: 255); `email`: string or null (format: email) (max length: 254); `whatsapp_phone_number`: string or null (max length: 255); `government_id`: string or null; `cancel_previous_links`: boolean or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Signer`](#signer) } |
 | DELETE | `/v1/accounts/{accountId}/signers/{signerId}` | `SignerResource#delete` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | GET | `/v1/signers/self` | `SignerResource#self_data` | signer access code | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`SignerSelf`](#signerself) } |
 | GET | `/v1/sign/theme` | `SignerResource#theme` | signer access code | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`AccountTheme`](#accounttheme) } |
@@ -155,7 +155,7 @@ A signer access code always travels separately from workspace credentials.
 | POST | `/v1/signers/identity-verification` | `SignerResource#start_identity_verification` | signer access code | None | required; `application/json` object { `consent*`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `id`: string; `url`: string; `expires_at`: string or null (format: date-time) } } |
 | GET | `/v1/signers/{signerId}/document` | `SignerDocumentResource#current` | signer access code | path `signerId*`: string<br>query `expand`: Array<string (`"envelope"`)> | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`SigningDocument`](#signingdocument) } |
 | GET | `/v1/sign` | `AssignmentResource#signer_document` | signer access code | query `has_accepted_terms`: boolean<br>query `expand`: Array<string (`"envelope"`, `"require_scroll_to_end"`)><br>query `document_id`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`SigningDocument`](#signingdocument) } |
-| POST | `/v1/documents/{documentId}/assignments/{assignmentId}` | `AssignmentResource#sign` | signer access code | path `documentId*`: string<br>path `assignmentId*`: string<br>query `scrolled_to_end`: boolean | required; `application/json` Array<object { `itemId*`: string; `fieldId*`: string; `pageId*`: string; `value`: string or null or number or boolean }> | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object } |
+| POST | `/v1/documents/{documentId}/assignments/{assignmentId}` | `AssignmentResource#sign` | signer access code | path `documentId*`: string<br>path `assignmentId*`: string<br>query `scrolled_to_end`: boolean | required; `application/json` Array<object { `itemId*`: string; `fieldId*`: string; `pageId*`: string; `value`: string or null or number or boolean }> | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Assignment`](#assignment) } |
 | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/reject` | `AssignmentResource#decline` | signer access code | path `documentId*`: string<br>path `assignmentId*`: string | required; `application/json` object { `decline_reason*`: string (max length: 2000) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | PUT | `/v1/signers/documents/sign-multiple` | `SignerDocumentResource#sign_multiple` | signer access code | query `scrolled_to_end`: boolean | required; `application/json` object { `document_ids*`: Array<string> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | PUT | `/v1/signers/documents/decline-multiple` | `SignerDocumentResource#decline_multiple` | signer access code | None | required; `application/json` object { `document_ids*`: Array<string>; `decline_reason*`: string (max length: 2000) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
@@ -164,7 +164,7 @@ A signer access code always travels separately from workspace credentials.
 | PUT | `/v1/signers/accept-terms` | `SignerResource#accept_terms` | signer access code | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `full_name*`: string; `email*`: string or null (format: email); `has_accepted_terms*`: boolean } } |
 | PUT | `/v1/signers/language` | `SignerResource#set_language` | signer access code | None | required; `application/json` object { `language*`: string (`"pt-BR"`, `"en"`) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `language*`: string (`"pt-BR"`, `"en"`) } } |
 | PUT | `/v1/signers/stop-reminders` | `SignerResource#stop_reminders` | signer access code | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
-| POST | `/v1/signature` | `SignerResource#upload_signature` | signer access code | query `type`: string<br>query `reuse`: boolean | required; `image/png` string (format: binary); `image/jpeg` string (format: binary) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
+| POST | `/v1/signature` | `SignerResource#upload_signature` | signer access code | query `type`: string (max length: 180)<br>query `reuse`: boolean | required; `image/png` string (format: binary); `image/jpeg` string (format: binary) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | GET | `/v1/signature/{signatureType}` | `SignerResource#download_signature` | signer access code | path `signatureType*`: string | None | `200` `image/*` string (format: binary) |
 | GET | `/v1/signers/{signerId}/documents` | `SignerDocumentResource#list` | `X-Api-Key`, bearer token or signer access code | path `signerId*`: string<br>query `status`: string<br>query `method`: string (`"virtual"`, `"collect"`)<br>query `envelope_id`: string<br>query `search`: string<br>query `tags`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document) plus object { `is_readable`: boolean }> } |
 | GET | `/v1/signers/{signerId}/documents/search` | `SignerDocumentResource#search` | `X-Api-Key`, bearer token or signer access code | path `signerId*`: string<br>query `status`: string<br>query `method`: string (`"virtual"`, `"collect"`)<br>query `envelope_id`: string<br>query `search`: string<br>query `tags`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Document`](#document)> } |
@@ -172,43 +172,43 @@ A signer access code always travels separately from workspace credentials.
 | POST | `/v1/sign/certified-copy` | `SignerDocumentResource#send_certified_copy` | signer access code | None | optional; `application/json` object { `document_id`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `available`: boolean; `notification_method`: string (`"Email"`, `"Whatsapp"`); `resends_left`: integer or null; `sent_to`: string } } |
 | GET | `/v1/signers/downloads/{token}` | `SignerDocumentResource#download_certified_copy` | Download token | path `token*`: string (pattern: `^[a-f0-9]{64}$`) | None | `200` `application/pdf` string (format: binary) |
 | GET | `/v1/signers/downloads/{token}/pades` | `SignerDocumentResource#download_certified_copy` | Download token | path `token*`: string (pattern: `^[a-f0-9]{64}$`) | None | `200` `application/pdf` string (format: binary) |
-| POST | `/v1/signers/downloads/{token}/resend` | `SignerDocumentResource#resend_certified_copy` | Download token | path `token*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `available`: boolean; `notification_method`: string (`"Email"`, `"Whatsapp"`); `resends_left`: integer or null; `sent_to`: string } } |
-| GET | `/v1/signers/workflow` | `SignerResource#workflow` | signer access code | None | None | `200` Role signer or approver. A null handoff means transfer is unavailable. |
-| POST | `/v1/signers/handoff` | `SignerResource#handoff` | signer access code | None | required; `application/json` object { `document_ids*`: Array<string>; `full_name*`: string; `reason*`: string (max length: 255); `email`: string; `whatsapp_phone_number`: string } | `200` Transferred. The old pending links have expired. |
-| POST | `/v1/signers/approve` | `SignerResource#approve` | signer access code | None | optional; `application/json` object { `scrolled_to_end`: boolean } | `200` The review is recorded. |
-| GET | `/v1/documents/{documentId}/signers/{signerId}/replacement` | `AssignmentResource#replacement_preview` | `X-Api-Key` or bearer token | path `documentId*`: string<br>path `signerId*`: string | None | `200` Pending documents in order, required channels and credits. |
-| POST | `/v1/documents/{documentId}/signers/{signerId}/replacement` | `AssignmentResource#replace_signer` | `X-Api-Key` or bearer token | path `documentId*`: string<br>path `signerId*`: string | required; `application/json` object { `document_ids*`: Array<string>; `signer_id*`: string; `reason*`: string (max length: 255); `max_total_credits`: number } | `200` Replaced. Existing signatures and fields are preserved. |
+| POST | `/v1/signers/downloads/{token}/resend` | `SignerDocumentResource#resend_certified_copy` | Download token | path `token*`: string (pattern: `^[a-f0-9]{64}$`) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `available`: boolean; `notification_method`: string (`"Email"`, `"Whatsapp"`); `resends_left`: integer or null; `sent_to`: string } } |
+| GET | `/v1/signers/workflow` | `SignerResource#workflow` | signer access code | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `role*`: string (`"signer"`, `"approver"`); `handoff*`: [`SignerReplacementPreview`](#signerreplacementpreview) or null } } |
+| POST | `/v1/signers/handoff` | `SignerResource#handoff` | signer access code | None | required; `application/json` object { `document_ids*`: Array<string>; `full_name*`: string (max length: 255); `reason*`: string (max length: 255); `email`: string (max length: 255); `whatsapp_phone_number`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
+| POST | `/v1/signers/approve` | `SignerResource#approve` | signer access code | None | optional; `application/json` object { `scrolled_to_end`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
+| GET | `/v1/documents/{documentId}/signers/{signerId}/replacement` | `AssignmentResource#replacement_preview` | `X-Api-Key` or bearer token | path `documentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`SignerReplacementPreview`](#signerreplacementpreview) } |
+| POST | `/v1/documents/{documentId}/signers/{signerId}/replacement` | `AssignmentResource#replace_signer` | `X-Api-Key` or bearer token | path `documentId*`: string<br>path `signerId*`: string | required; `application/json` object { `document_ids*`: Array<string>; `signer_id*`: string; `reason*`: string (max length: 255); `max_total_credits`: number or null (min: 0) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | GET | `/v1/accounts/{accountId}/stats` | `AccountResource#stats` | `X-Api-Key` or OAuth (`account:read`) | path `accountId*`: string<br>query `granularity`: string (`"monthly"`, `"daily"`)<br>query `month`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentStatsRow`](#documentstatsrow)> } |
 | GET | `/v1/users/self/stats` | `UserResource#stats` | `X-Api-Key` | query `granularity`: string (`"monthly"`, `"daily"`)<br>query `month`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentStatsRow`](#documentstatsrow)> } |
-| GET | `/v1/accounts/{accountId}/tags` | `TagResource#list` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `search`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
-| POST | `/v1/accounts/{accountId}/tags` | `TagResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string | required; `application/json` object { `name*`: string; `color`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Tag`](#tag) } |
+| GET | `/v1/accounts/{accountId}/tags` | `TagResource#list` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `search`: string<br>query `expand`: Array<string (`"in_use"`, `"documents_count"`, `"templates_count"`, `"default_for_templates_count"`)><br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
+| POST | `/v1/accounts/{accountId}/tags` | `TagResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `name*`: string; `color`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Tag`](#tag) } |
 | PUT | `/v1/accounts/{accountId}/tags/{tagId}` | `TagResource#update` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `tagId*`: string | required; `application/json` object { `name`: string; `color`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Tag`](#tag) } |
 | DELETE | `/v1/accounts/{accountId}/tags/{tagId}` | `TagResource#delete` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `tagId*`: string<br>query `force`: boolean | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `deleted`: boolean } } |
 | GET | `/v1/accounts/{accountId}/teams` | `TeamResource#list` | `X-Api-Key` or OAuth (`teams:read`) | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Team`](#team)> } |
-| POST | `/v1/accounts/{accountId}/teams` | `TeamResource#create` | `X-Api-Key` or OAuth (`teams:write`) | path `accountId*`: string | required; `application/json` object { `name*`: string (max length: 64); `visibility`: string (`"team"`, `"sender"`) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Team`](#team) } |
+| POST | `/v1/accounts/{accountId}/teams` | `TeamResource#create` | `X-Api-Key` or OAuth (`teams:write`) | path `accountId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `name*`: string (max length: 64); `visibility`: string or null (`"team"`, `"sender"`) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Team`](#team) } |
 | PUT | `/v1/accounts/{accountId}/teams/{teamId}` | `TeamResource#update` | `X-Api-Key` or OAuth (`teams:write`) | path `accountId*`: string<br>path `teamId*`: string | required; `application/json` object { `name`: string (max length: 64); `visibility`: string (`"team"`, `"sender"`) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Team`](#team) } |
 | DELETE | `/v1/accounts/{accountId}/teams/{teamId}` | `TeamResource#delete` | `X-Api-Key` or OAuth (`teams:write`) | path `accountId*`: string<br>path `teamId*`: string<br>query `team_id`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `deleted`: boolean } } |
 | PUT | `/v1/accounts/{accountId}/teams/{teamId}/move` | `TeamResource#move` | `X-Api-Key` or OAuth (`teams:write`) | path `accountId*`: string<br>path `teamId*`: string | required; `application/json` object { `team_id*`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `documents`: integer; `envelopes`: integer; `templates`: integer } } |
-| POST | `/v1/accounts/{accountId}/teams/{teamId}/members` | `TeamResource#add_members` | `X-Api-Key` or OAuth (`teams:write`) | path `accountId*`: string<br>path `teamId*`: string | required; `application/json` object { `user_ids*`: Array<string> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `team`: [`Team`](#team); `credentials`: Array<[`TeamCredentialReach`](#teamcredentialreach)> } } |
+| POST | `/v1/accounts/{accountId}/teams/{teamId}/members` | `TeamResource#add_members` | `X-Api-Key` or OAuth (`teams:write`) | path `accountId*`: string<br>path `teamId*`: string | required; `application/json` object { `user_ids*`: Array<string> (min items: 1) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `team`: [`Team`](#team); `credentials`: Array<[`TeamCredentialReach`](#teamcredentialreach)> } } |
 | DELETE | `/v1/accounts/{accountId}/teams/{teamId}/members/{userId}` | `TeamResource#remove_member` | `X-Api-Key` or OAuth (`teams:write`) | path `accountId*`: string<br>path `teamId*`: string<br>path `userId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Team`](#team) } |
 | GET | `/v1/accounts/{accountId}/members/{userId}/credentials` | `AccountResource#member_credentials` | `X-Api-Key` | path `accountId*`: string<br>path `userId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`TeamCredentialReach`](#teamcredentialreach) } |
 | PUT | `/v1/accounts/{accountId}/members/{userId}/credentials` | `AccountResource#update_member_credentials` | `X-Api-Key` | path `accountId*`: string<br>path `userId*`: string | required; `application/json` object { `api_key`: boolean; `oauth_grants`: object; additional values: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`TeamCredentialReach`](#teamcredentialreach) } |
-| GET | `/v1/accounts/{accountId}/templates` | `TemplateResource#list` | `X-Api-Key` or OAuth (`templates:read`) | path `accountId*`: string<br>query `search`: string<br>query `status`: string<br>query `tags`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Template`](#template)> } |
+| GET | `/v1/accounts/{accountId}/templates` | `TemplateResource#list` | `X-Api-Key` or OAuth (`templates:read`) | path `accountId*`: string<br>query `search`: string<br>query `status`: string<br>query `tags`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50)<br>query `expand`: string (`"default_document_tags"`) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Template`](#template)> } |
 | PUT | `/v1/accounts/{accountId}/templates/{templateId}/team` | `TemplateResource#set_team` | `X-Api-Key` or OAuth (`templates:write`) | path `accountId*`: string<br>path `templateId*`: string | required; `application/json` object { `team_id*`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Template`](#template) } |
-| POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | `DocumentResource#create_from_template` | `X-Api-Key` or OAuth (`templates:write`) | path `accountId*`: string<br>path `templateId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `signers*`: Array<object { `role_id*`: string; `id`: string; `email`: string; `name`: string; `whatsapp_phone_number`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string>; `embedded`: boolean; `step`: integer; `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }>; `editor_fields`: Array<object { `field_id*`: string; `value*`: string }>; `name`: string; `message`: string; `expires_at`: string or integer or null; `tags`: Array<string>; `team_id`: string or null; `require_signature_image`: boolean or null; `max_total_credits`: number } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
-| POST | `/v1/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | `DocumentResource#estimate_cost_from_template` | `X-Api-Key` or OAuth (`templates:write`) | path `accountId*`: string<br>path `templateId*`: string | required; `application/json` object { `require_signature_image`: boolean or null; `signers*`: Array<object { `role_id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string>; `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
+| POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | `DocumentResource#create_from_template` | `X-Api-Key` or OAuth (`templates:write`) | path `accountId*`: string<br>path `templateId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `signers*`: Array<object { `role_id*`: string; `id`: string; `email`: string; `name`: string; `whatsapp_phone_number`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `embedded`: boolean; `step`: integer (min: 1); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }>; `editor_fields`: Array<object { `field_id*`: string; `value*`: string (min length: 1) or number or boolean (`true`) }>; `name`: string or null (max length: 255); `message`: string or null; `expires_at`: string or integer or null; `tags`: Array<string>; `team_id`: string or null; `require_signature_image`: boolean or null; `hide_signers`: boolean or null; `hide_signer_count`: boolean or null; `max_total_credits`: number or null (min: 0) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
+| POST | `/v1/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | `DocumentResource#estimate_cost_from_template` | `X-Api-Key` or OAuth (`templates:write`) | path `accountId*`: string<br>path `templateId*`: string | required; `application/json` object { `require_signature_image`: boolean or null; `tags`: Array<string>; `team_id`: string or null; `hide_signers`: boolean or null; `hide_signer_count`: boolean or null; `signers*`: Array<object { `role_id*`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`); `step`: integer (min: 1); `embedded`: boolean }>; `name`: string or null; `message`: string or null; `editor_fields`: Array<object>; `expires_at`: string or integer or null; `max_total_credits`: number or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
 | GET | `/v1/users/self` | `UserResource#me` | `X-Api-Key` | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`UserWithAccounts`](#userwithaccounts) } |
 | GET | `/v1/accounts/{accountId}/webhooks/subscriptions` | `WebhookResource#get` | `X-Api-Key` or OAuth (`account:read`) | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookSubscription`](#webhooksubscription) } |
-| PUT | `/v1/accounts/{accountId}/webhooks/subscriptions` | `WebhookResource#register` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string | required; `application/json` object { `events*`: Array<string>; `is_active*`: boolean; `url*`: string (format: uri); `email*`: string (format: email) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookSubscription`](#webhooksubscription) } |
+| PUT | `/v1/accounts/{accountId}/webhooks/subscriptions` | `WebhookResource#register` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string | required; `application/json` object { `events*`: Array<string>; `is_active*`: boolean; `url*`: string (format: uri) (max length: 255); `email*`: string (format: email) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookSubscription`](#webhooksubscription) } |
 | PUT | `/v1/accounts/{accountId}/webhooks/inactivate` | `WebhookResource#inactivate` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookSubscription`](#webhooksubscription) } |
 | GET | `/v1/webhooks/event-types` | `WebhookResource#list_event_types` | `X-Api-Key` or OAuth (`documents:read`) | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`WebhookEventType`](#webhookeventtype)> } |
-| GET | `/v1/accounts/{accountId}/webhooks` | `WebhookResource#list_dispatches` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `endpoint_id`: string<br>query `event`: string<br>query `delivered`: string (`"true"`, `"false"`)<br>query `from`: integer<br>query `to`: integer<br>query `page`: integer<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`WebhookDispatch`](#webhookdispatch)> } |
+| GET | `/v1/accounts/{accountId}/webhooks` | `WebhookResource#list_dispatches` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `endpoint_id`: string<br>query `event`: string<br>query `delivered`: string (`"true"`, `"false"`)<br>query `from`: integer<br>query `to`: integer<br>query `sort`: string<br>query `page`: integer<br>query `per-page`: integer (min: 1) (max: 50) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`WebhookDispatch`](#webhookdispatch)> } |
 | POST | `/v1/accounts/{accountId}/webhooks/{historyId}/retry` | `WebhookResource#retry_dispatch` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string<br>path `historyId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookDispatch`](#webhookdispatch) } |
 | GET | `/v1/accounts/{accountId}/webhooks/endpoints` | `WebhookResource#list_endpoints` | `X-Api-Key` or OAuth (`account:read`) | path `accountId*`: string<br>query `url`: string (format: uri) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`WebhookEndpoint`](#webhookendpoint)> } |
-| POST | `/v1/accounts/{accountId}/webhooks/endpoints` | `WebhookResource#create_endpoint` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string | required; `application/json` object { `url*`: string (format: uri); `email*`: string (format: email); `events*`: Array<string>; `name`: string; `is_active`: boolean; `signing_enabled`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookEndpoint`](#webhookendpoint) plus object { `secret`: string } } |
+| POST | `/v1/accounts/{accountId}/webhooks/endpoints` | `WebhookResource#create_endpoint` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string | required; `application/json` object { `url*`: string (format: uri) (max length: 255); `email*`: string (format: email); `events*`: Array<string>; `name`: string (max length: 255); `is_active`: boolean; `signing_enabled`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookEndpoint`](#webhookendpoint) plus object { `secret`: string } } |
 | DELETE | `/v1/accounts/{accountId}/webhooks/endpoints` | `WebhookResource#delete_endpoint_by_url` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string<br>query `url*`: string (format: uri) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | GET | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}` | `WebhookResource#get_endpoint` | `X-Api-Key` or OAuth (`account:read`) | path `accountId*`: string<br>path `endpointId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookEndpoint`](#webhookendpoint) } |
-| PUT | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}` | `WebhookResource#update_endpoint` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string<br>path `endpointId*`: string | required; `application/json` object { `url`: string (format: uri); `email`: string (format: email); `events`: Array<string>; `name`: string; `is_active`: boolean; `signing_enabled`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookEndpoint`](#webhookendpoint) plus object { `secret`: string } } |
+| PUT | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}` | `WebhookResource#update_endpoint` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string<br>path `endpointId*`: string | required; `application/json` object { `url`: string (format: uri) (max length: 255); `email`: string (format: email); `events`: Array<string>; `name`: string (max length: 255); `is_active`: boolean; `signing_enabled`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookEndpoint`](#webhookendpoint) plus object { `secret`: string } } |
 | DELETE | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}` | `WebhookResource#delete_endpoint` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string<br>path `endpointId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> } |
 | GET | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret` | `WebhookResource#endpoint_secret` | `X-Api-Key` | path `accountId*`: string<br>path `endpointId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookEndpointSecret`](#webhookendpointsecret) } |
 | POST | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret/rotate` | `WebhookResource#rotate_endpoint_secret` | `X-Api-Key` or OAuth (`webhooks:write`) | path `accountId*`: string<br>path `endpointId*`: string | optional; `application/json` object { `keep_previous`: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookEndpointSecret`](#webhookendpointsecret) plus object { `previous_secret_expires_at`: string (format: date-time) } } |
@@ -286,13 +286,29 @@ Their request and response behavior is documented here so applications can use t
 `GET /v1/assignments` is scoped by the camelCase `accountId` query parameter. `AssignmentResource#list` supplies
 it from the client default or the per-call override.
 
+### Idempotent creation
+
+`accounts.create`, `teams.create`, `signers.create`, `fields.create`, `tags.create` and `documents.upload` accept
+`idempotency_key:`, sent as the `Idempotency-Key` header and never in the body. Repeating the request with the same
+key returns the resource created first, as it is now, whatever the new body says. A key is case-sensitive and
+belongs to the user (and OAuth app), workspace and route. A replay answers `404` when the resource was deleted and
+`409` `IdempotencyKeyInUse` while the first request is still running. A refused request leaves its key free. With
+OAuth, the key counts only when the token also has the resource's `read` scope.
+
+```ruby
+client.signers.create(full_name: 'Example Signer', email: 'signer@example.com', idempotency_key: 'signer-42')
+# POST /accounts/{account_id}/signers   Idempotency-Key: signer-42
+# { "full_name": "Example Signer", "email": "signer@example.com" }
+client.documents.upload('contract.pdf', idempotency_key: 'upload-42')
+```
+
 ### Assignment creation and retries
 
 Pass `idempotency_key:` to `assignments.create`. The SDK sends `Idempotency-Key` only on that request.
 A key belongs to a document for assignments, a workspace for envelopes and a template for generated documents.
 Each key is case-sensitive and has no time limit. Reusing it returns the first creation even if the body changes.
-Assignments return the current assignment. A template returns the initial response, so read the document for its
-current status. OAuth assignment replay needs `documents:read` alongside `documents:write`.
+Assignments return the current assignment. A template returns the document as it is now with `assignment: nil`, so
+read the document for its assignment. OAuth assignment replay needs `documents:read` alongside `documents:write`.
 
 A [SendConflict](#sendconflict) extends the error envelope on `409`. For `IdempotencyKeyInUse`, wait for the
 original request to finish before trying the same key. For `CreditCeilingExceeded`, read `total_credits` and
@@ -306,7 +322,12 @@ List each contact once, except for [two signing capacities](GUIDE.md#two-signing
 Every listed collect signer needs a field. Steps, scheduled sends and envelope documents require every signer
 to be listed. Assignment estimates retain IDs, methods, capacities, steps and embedding settings. Each inferred
 collect signer adds one pricing entry. Template estimates send `role_id`, `verification_method`,
-`notification_methods` and `sign_as` when present. A template estimate can also include `require_signature_image`.
+`notification_methods`, `sign_as`, `step` and `embedded` when present. Assignment and template estimates include
+`hide_signers` and `hide_signer_count`; a template estimate can also include `require_signature_image`.
+
+A collect field accepts `field_name` (text of up to 255 characters) and `field_required` (Boolean). They replace the
+definition's name and `is_required` on this document only; omit them or send `nil` to use the definition. They do not
+apply to `signature`, `initial` or `signatureDate` fields.
 
 Set `require_scroll_to_end: true` on an immediate or scheduled assignment to request a scroll declaration.
 Read it on the open signing page with `assignments.signer_document(signer_access_code: code, expand: 'require_scroll_to_end')`.
@@ -324,6 +345,16 @@ accepts `daily` or `weekly`. The Ruby `copy_receivers:` option is translated to 
 `AssignmentResource.build_payload` rejects other shapes locally, so `Client#upload_and_request_signatures`
 fails before it uploads a document or creates signers.
 
+### Hidden signers
+
+On paid plans, `hide_signers: true` keeps the signers of an assignment, envelope or template document from seeing
+each other. Add `hide_signer_count: true` to withhold how many there are; it requires `hide_signers: true`. Neither is
+available with a `DigitalCertificate` signer. The SDK checks both rules before sending, except the certificate rule on
+templates, which the API checks. Other plans answer `403 PlanRestricted`. Signers still see who sent the document, and a
+signer who watches it is told who declined. The workspace, approvers and copy receivers still see the whole document. With a
+hidden count, `documents.verify` returns `signer_count` and `completed_count` as `nil` for everyone. The options are
+set on creation only, and documents added later to an envelope inherit them.
+
 ### Approval, handoff and replacement
 
 Include `approvers` and `allow_handoff` in both assignment estimation and creation. Scheduled sends
@@ -340,8 +371,9 @@ The two workspace calls use the current signer's ID in the path. For a replaceme
 `replacement_signer_id:` becomes `signer_id` in the request body. Both transfers require the ordered
 `document_ids` and a reason of up to 255 characters. A `409` can indicate a changed list or recipient.
 Fetch the current state before requesting confirmation again. A `403 PlanRestricted` means the plan
-does not include the operation. These five operations publish success descriptions without JSON
-schemas. The SDK preserves the unwrapped data returned by the service.
+does not include the operation. `signers.workflow` returns `role` and `handoff`, and both `handoff` and
+`assignments.replacement_preview` carry a [`SignerReplacementPreview`](#signerreplacementpreview). `approve`,
+`handoff` and `replace_signer` return an empty array.
 
 ### Base URL
 
@@ -392,7 +424,8 @@ to run does not count as an assignment. Deleting its document makes that future 
 with commas. Matching documents carry every listed tag. Use names for `DocumentResource#replace_tags`
 and `#append_tags`. Unknown names can create new tags, including when a string looks like an ID.
 Use the returned tag ID with `DocumentResource#detach_tag`. Tag names are limited to 64 characters
-after whitespace normalization.
+after whitespace normalization and are compared ignoring case and accents. `DocumentResource#list_tags` accepts
+`expand:` with `in_use`, `documents_count`, `templates_count` and `default_for_templates_count`.
 
 ### Document retention
 
@@ -473,7 +506,8 @@ costs 0 credits; `Whatsapp` costs its WhatsApp notification (0.4 credits on Pro,
 document the signer signs); `IdDocumentFaceMatchBasic` adds Free 1.5, Standard 1, Pro 0.5 or 0.25 credits on other
 plans (`VerificationIdDocumentFaceMatchBasic`, once per envelope signer). `estimate_cost` returns the exact charge.
 On the free plan, creation answers `429` `FreePlanEmailLimit` with `Retry-After` once the daily signer email
-limit is reached.
+limit is reached. `429` `FreePlanEmailLimitExceeded` means the invitations exceed a whole day's limit: send to fewer
+signers instead of retrying.
 
 ### Digital-certificate signing
 
@@ -604,7 +638,7 @@ the work to process before returning a 2xx response. For delivery failures, use
 
 `client.envelopes` groups up to 20 existing processed documents and 20 signers. Create with `name`,
 `signers: [{ id: ... }]` and `documents: [{ id: ..., signer_ids: [...] }]`; each document retains its own
-assignment and status. Each envelope allows 2,000 fields and 100 copy recipients in total. Each virtual signer
+assignment and status. All documents must belong to the same team, or to none. Each envelope allows 2,000 fields and 100 copy recipients in total. Each virtual signer
 counts as one field per document. The service checks existing totals when adding a document.
 Every listed signer must be on a document. Certificate signers are alone on each of their
 virtual documents; collect documents require positioned fields for exactly their `signer_ids`.
@@ -624,7 +658,7 @@ is consumed even on a `409`. It sends no workspace credentials and is never retr
 `signer_documents.download` requires `signer_access_code:` and defaults to `original`; the published route serves
 only the original while the code is active. Use `send_certified_copy` to send a fresh link to the signing contact,
 `download_certified_copy` for PDF bytes (optional `pades: true`), and `resend_certified_copy` for an expired link.
-The download token is 64 lowercase hexadecimal characters. Missing PAdES files raise `ApiError` with status 404.
+Both calls check that the download token is 64 lowercase hexadecimal characters. Missing PAdES files raise `ApiError` with status 404.
 No workspace credentials are sent. Download links last seven days initially and 30 minutes when resent;
 expired-link `302` responses raise `ApiError` and are not followed. The signing code closes 30 minutes after the
 signer finishes all their documents. Signing summary/branding and certified-copy delivery remain available;
@@ -632,9 +666,9 @@ other signer calls can answer `410`.
 
 ### Templates and spending limits
 
-`documents.create_from_template` accepts a role's existing signer `id`, or `email` with an optional `name` and
-WhatsApp number to reuse/create the signer. A copy receiver's method and step are ignored upstream. Editor
-fields need non-empty values. Creation returns an uploaded document with `assignment: nil`; follow document
+`documents.create_from_template` accepts a role's existing signer `id`, or `email` with `name` to reuse/create the
+signer; add `whatsapp_phone_number` for a signer on WhatsApp. A signer may also be the copy receiver. Several contacts can sign in one role, with an entry each. A copy
+receiver's method and step are ignored upstream. Each editor field needs text, a number or `true` as its `value`. Creation returns an uploaded document with `assignment: nil`; follow document
 status or webhooks until `pending_signature` or `failed`. `wait_until_ready` waits for document metadata and may
 return before a template's assignment exists. Pass `idempotency_key` in the payload or options Hash (options take precedence) to avoid
 creating duplicate documents. Assignment, template and envelope creation accept `max_total_credits`; a price
@@ -728,6 +762,10 @@ automatically.
 `signers.update` preserves explicit nil or empty String for email, WhatsApp number and government ID, so
 callers can clear them. Omitted fields remain unchanged; full_name cannot be cleared. Verified contact
 channels on unfinished requests cannot be changed, and changes to unverified channels invalidate old links.
+Links that open a document without a typed code (certificate and biometric verification) keep working unless the
+update sends `cancel_previous_links: true` with the new email or number. It cannot accompany a cleared contact and
+sends nothing: call `assignments.resend_notification` to deliver the new link. A signer who has already signed keeps
+their link.
 `signers.confirm_data` only changes email, WhatsApp number and accepted terms; use workspace signer updates
 for name and government ID. Field validation sends an explicit nil as JSON null and leaves required/optional
 validation to the API; zero remains a value. A missing batch `value` key is rejected locally.
@@ -829,7 +867,7 @@ verifier.event_data(event)           # => [] for an empty array, the document fo
 
 ## Schema catalog
 
-All 73 published schemas are listed below. `*` marks required properties. Nested fields are listed with dot notation; links identify reusable schemas. Examples use placeholder contacts.
+All 75 published schemas are listed below. `*` marks required properties. Nested fields are listed with dot notation; links identify reusable schemas. Examples use placeholder contacts.
 
 ### Account
 
@@ -907,12 +945,12 @@ The workspace's plan and what is left of it.
 | Property | Type | Description |
 | --- | --- | --- |
 | `plan` | string or null | The plan's name. `null` when the subscription has no plan or its plan was retired. Example: `"Pro"`. |
-| `type` | string (`"plan"`, `"custom_contract"`) | `plan` (standard) or `custom_contract` (enterprise via user contract), as in **Get current subscription**. Example: `"plan"`. |
+| `type` | string (`"plan"`, `"custom_contract"`) | `plan` (standard) or `custom_contract` (enterprise via user contract). Example: `"plan"`. |
 | `documents_renewal_date` | string or null (format: date) | When the document allowance next renews. On a custom contract, the next boundary of the contract's billing day. `null` while the subscription awaits its first payment, or on a contract with no billing day. Example: `"2026-12-01"`. |
-| `balances` | object { `documents`: [`Balance`](#balance); `credits`: [`Balance`](#balance) } | Document and credit balances, as in **Get current subscription**. |
+| `balances` | object { `documents`: [`Balance`](#balance); `credits`: [`Balance`](#balance) } | Document and credit balances. |
 | `balances.documents` | [`Balance`](#balance) |  |
 | `balances.credits` | [`Balance`](#balance) |  |
-| `features` | Array<[`Feature`](#feature)> | The features the subscription includes, as in **Get current subscription**. |
+| `features` | Array<[`Feature`](#feature)> | The features the subscription includes. |
 
 ### Assignment
 
@@ -932,7 +970,9 @@ A request for signers to sign a document.
 | `copy_receivers` | Array<object> |  |
 | `items` | Array<[`AssignmentItem`](#assignmentitem)> |  |
 | `summary` | [`AssignmentSummary`](#assignmentsummary) |  |
-| `signing_urls` | Array<[`SigningUrl`](#signingurl)> | Left out for a read-only member. |
+| `signing_urls` | Array<[`SigningUrl`](#signingurl)> | Left out for a read-only member and in what a signer reads. |
+| `hide_signers` | boolean (`true`) | Only on an assignment sent with `hide_signers`: its signers are hidden from each other. A signer's code then reads only their own entries in `signers`, `copy_receivers` and `summary.signers`. |
+| `hide_signer_count` | boolean (`true`) | Only on an assignment sent with `hide_signer_count`: a signer's code reads a `summary` that counts only them and a `step` of 1. |
 
 ### AssignmentItem
 
@@ -941,7 +981,8 @@ A request for signers to sign a document.
 | `id` | string |  |
 | `page` | [`DocumentPage`](#documentpage) or null |  |
 | `signer` | object | Signer responsible for this item. |
-| `field` | object or null | Field definition associated with the item. |
+| `field` | object or null | Field definition associated with the item, with the name and required flag the document was sent with (`field_name` and `field_required` on Create assignment), when it was. |
+| `field_name` | string or null | The name this document gave the field, already in `field.name`; `null` when it has the field's own name. |
 | `display_settings` | any | Rendering metadata for the item. Collect items use the DisplaySettings schema; virtual and legacy items may return an empty or non-object value. |
 | `value` | any | Captured value when completed; `null` until then. |
 | `completed` | boolean |  |
@@ -1026,7 +1067,7 @@ A document or credit balance for the current billing cycle.
 | --- | --- | --- |
 | `balance` | number or null | Remaining quantity; null for unlimited. Example: `100`. |
 | `limit` | number or null | Allowance per cycle/pool; null when not cycle-limited or unlimited. Example: `100`. |
-| `spent` | number | Quantity consumed in the current cycle. Credits: documents past the plan's, notifications, digital certificate signatures and identity document verifications. Example: `0`. |
+| `spent` | number | Quantity consumed in the current cycle, without what came back from sends whose file could not be processed. Credits: documents past the plan's, notifications, digital certificate signatures and identity document verifications. Example: `0`. |
 
 ### CostEstimate
 
@@ -1094,7 +1135,7 @@ A document and its current lifecycle state.
 | `tags[].id` | string |  |
 | `tags[].name` | string |  |
 | `tags[].color` | string or null | 6-char hex without leading #. Example: `"ff8800"`. |
-| `assignment` | [`Assignment`](#assignment) or null | The document's assignment, or `null` before one is created. The server decides when it is included, whatever `expand` the request sends: the document list, `GET /v1/documents/{documentId}`, the signer's document list and document creation from a template always include it; `/documents/search` and the upload response never do. Only the rename response follows `?expand=assignment`. |
+| `assignment` | [`Assignment`](#assignment) or null | The document's assignment, or `null` before one is created. The server decides when it is included, whatever `expand` the request sends: the document list, `GET /v1/documents/{documentId}`, the signer's document list and document creation from a template always include it; `/documents/search` and the upload response never do. Only the rename, cancel and team-move responses follow `?expand=assignment`. |
 | `pages` | Array<[`DocumentPage`](#documentpage)> | The document's pages. Included on the same responses as `assignment`, and also on the upload response. |
 | `awaiting_certification` | boolean | Only on `GET /v1/accounts/{accountId}/documents/search?expand=awaiting_certification`, not in other document lists or webhooks: whether everyone has signed and the document only waits to be certificated. Its `status` is still `pending_signature` then, and becomes `certificating` when the certification starts. Example: `false`. |
 | `envelope_id` | string or null | Only on `GET /v1/documents/{documentId}?expand=envelope_id` read by the workspace, not in document lists or webhooks, so their payloads keep their shape: the envelope this document is in, or `null` for a document sent on its own, taken out of its envelope, or whose envelope was deleted. Example: `null`. |
@@ -1115,8 +1156,19 @@ A document activity event.
 | `event` | string | Event type code. Example: `"assignment_created"`. |
 | `message` | string |  Example: `"Assignment created by John Smith."`. |
 | `payload` | object or Array<any> or null (max items: 0) | `[]` for the events that record nothing (`document_uploaded`, `document_metadata_ready`, `document_prepared`). Otherwise an event-specific snapshot taken when the event happened, with the same keys as the webhook of that event (see **Webhook Payloads**). The common ones: `user_name` (`assignment_created`, `user_rejected_document`); `signer_full_name` (every `signer_*` and `signature_*` event); `signer_email`, `signer_whatsapp_phone_number` and `notification_method` (the `signature_*` events); `reviewer_name` (identity review decisions); `error_message` (`document_processing_failed`). `message` already carries the actor's name, translated, so clients can show it as is. A `*_at` key inside the payload is returned as an ISO 8601 string here, as in every API response, but as a Unix integer in webhook bodies. |
-| `origin` | object or null { `ip`: string or null; `user-agent`: string } | Request origin when available. |
+| `origin` | object or null { `ip`: string or null; `location`: object { `city`: string; `region`: string; `region_code`: string; `postal_code`: string; `country`: string; `continent`: string; `latitude`: string; `longitude`: string; `timezone`: string; `metro_code`: string }; `user-agent`: string } | Request origin when available. |
 | `origin.ip` | string or null | `null` when the request carried no client address. Example: `"172.19.0.1"`. |
+| `origin.location` | object { `city`: string; `region`: string; `region_code`: string; `postal_code`: string; `country`: string; `continent`: string; `latitude`: string; `longitude`: string; `timezone`: string; `metro_code`: string } | Where the address is, when known: any of the keys below. |
+| `origin.location.city` | string |  Example: `"Florianópolis"`. |
+| `origin.location.region` | string |  Example: `"Santa Catarina"`. |
+| `origin.location.region_code` | string |  Example: `"SC"`. |
+| `origin.location.postal_code` | string |  Example: `"88000-000"`. |
+| `origin.location.country` | string |  Example: `"BR"`. |
+| `origin.location.continent` | string |  Example: `"SA"`. |
+| `origin.location.latitude` | string |  Example: `"-27.59"`. |
+| `origin.location.longitude` | string |  Example: `"-48.54"`. |
+| `origin.location.timezone` | string |  Example: `"America/Sao_Paulo"`. |
+| `origin.location.metro_code` | string |  Example: `"807"`. |
 | `origin.user-agent` | string |  |
 | `created_at` | string (format: date-time) |  Example: `"2022-07-19T19:28:13Z"`. |
 
@@ -1138,14 +1190,14 @@ The contract terms tracked on a document. Every key below is always present, `nu
 | `auto_renew` * | boolean |  Example: `true`. |
 | `renewal_term_months` * | integer or null |  Example: `12`. |
 | `notice_period_days` * | integer or null |  Example: `30`. |
-| `term` * | integer | Steps on every renewal, starting at 1. Example: `1`. |
+| `term` * | integer | Starts at 1; steps on every renewal, and when `end_date` is set for the first time on stored terms or moved later, except by a termination. Example: `1`. |
 | `owner_id` * | string or null | ID of the workspace member who owns the contract. When the owner is no longer a member of the workspace (removed, left, or deleted with their account), the hourly run hands the contract to the first owner who is still an active member, or leaves it without one; an inactive member stays the owner. The contract's e-mails (renewal notice, expiring, expired, renewed) go to the first of the owner and the document's creator who is an active member, as that member's notification preferences allow. Example: `"d6zqpbyog2v3xvxerwn8la94"`. |
 | `metadata` * | object or null; additional values: string | Up to 50 keys of your own, each holding text of at most 500 characters; `null` when there are none. Values come back exactly as sent. A key ending in `_at`, or `stuck_since`, cannot hold a number. Example: `{"crm_stage":"won"}`. |
-| `external_references` * | Array<object { `system*`: string; `id*`: string }> | IDs outside systems use for this contract, ordered by system and id; `[]` when there are none. |
+| `external_references` * | Array<object { `system*`: string; `id*`: string }> | IDs outside systems use for this contract, ordered by system and id (the answer to a write that sends them lists them in the order sent); `[]` when there are none. |
 | `external_references[].system` * | string |  Example: `"hubspot"`. |
 | `external_references[].id` * | string |  Example: `"98765"`. |
 | `document` | [`Document`](#document) | Only with `expand=document`: the document the terms are tracked on. |
-| `amendments` | Array<[`DocumentContractAmendment`](#documentcontractamendment)> | Only on the contract read and the related read (`GET …/contract`, `GET …/contract/related`), never on the list or on the answer to a write, renewal or termination: the documents that amend, renew or terminate this contract, the applied ones first by `number`, then the pending ones. |
+| `amendments` | Array<[`DocumentContractAmendment`](#documentcontractamendment)> | Only on the contract read and the related read (`GET …/contract`, `GET …/contract/related`), never on the list or on the answer to a write, renewal or termination: the documents that amend, renew or terminate this contract, the applied ones first by `number`, then the pending ones. Those of a team the member does not see are left out. |
 | `created_at` * | string (format: date-time) |  Example: `"2026-10-23T12:00:00Z"`. |
 | `updated_at` * | string (format: date-time) |  Example: `"2026-10-23T12:00:00Z"`. |
 
@@ -1173,18 +1225,18 @@ A document that amends, renews or terminates a contract: its link and the terms 
 
 ### DocumentContractInput
 
-Every attribute is optional and only the ones sent change. `null` clears an attribute, except `auto_renew` (back to `false`) and `currency` (back to `BRL` while a `value` is set); `status` does not accept `null`. A changed `end_date` starts a new `term`.
+Every attribute is optional and only the ones sent change. `null` clears an attribute, except `auto_renew` (back to `false`) and `currency` (back to `BRL` while a `value` is set); `status` does not accept `null`. An `end_date` moved later, or set where there was none, starts a new `term`.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `status` | string (`"draft"`, `"active"`, `"expired"`, `"terminated"`) | On creation any status, so a contract that ended before it was tracked is registered as it ended: `expired` needs an `end_date` in the past, `terminated` its `end_date`; neither is walked by the lifecycle. Afterwards only `draft` or `active` (a contract in force never goes back to `draft`): `expired` and `terminated` are set by the lifecycle and the terminate endpoint; a closed contract is reopened by renewing it. |
-| `counterparty_name` | string or null (max length: 255) | Emoji are kept; other characters outside the 3-byte range are dropped. |
+| `status` | string (`"draft"`, `"active"`, `"expired"`, `"terminated"`) | On creation any status, so a contract that ended before it was tracked is registered as it ended: `expired` needs an `end_date` in the past, `terminated` its `end_date`; neither is walked by the lifecycle. Afterwards only `draft` or `active` (a contract in force never goes back to `draft`): `expired` and `terminated` are set by the lifecycle and the terminate endpoint; an expired contract is reopened by renewing it or by moving its `end_date` to today or later; a terminated one stays terminated. Left out on creation: `active`. |
+| `counterparty_name` | string or null (max length: 255) | Emoji are kept. |
 | `counterparty_taxpayer_id` | string or null | A valid CPF or CNPJ, formatted or not. |
 | `value` | number or null (min: 0) (max: 9999999999999.99) | Two decimal places at most. |
 | `currency` | string or null | Three letters, such as `BRL` or `USD`, stored in capitals; `BRL` when a `value` is set without one. Example: `"BRL"`. |
 | `start_date` | string or null (format: date) | `YYYY-MM-DD`, from the year 1000. |
 | `end_date` | string or null (format: date) | `YYYY-MM-DD`, on or after `start_date`. |
-| `auto_renew` | boolean | Whether the hourly run starts the next term the day after `end_date`, by `renewal_term_months`, instead of expiring the contract. |
+| `auto_renew` | boolean or null | Whether the hourly run starts the next term the day after `end_date`, by `renewal_term_months`, instead of expiring the contract. |
 | `renewal_term_months` | integer or null (min: 1) (max: 600) | How far a renewal by the term moves `end_date`; 12 when unset. |
 | `notice_period_days` | integer or null (min: 0) (max: 3650) | Days before `end_date` the notice period starts (`document_contract_renewal_notice`); none when unset. |
 | `owner_id` | string or null | An active member of this workspace. |
@@ -1194,7 +1246,7 @@ Every attribute is optional and only the ones sent change. `null` clears an attr
 | `external_references[].id` * | string (max length: 255) | Kept as sent; must not contain emoji or other 4-byte characters. Example: `"98765"`. |
 | `parent_document_id` | string or null | Links the document as an amendment of this contract document, or of any document in its family (resolved to the root); `null` unlinks a pending amendment. With it, the other attributes are the terms the instrument changes, not terms of its own; on a pending amendment a `null` value drops that term from the delta rather than clearing it on the parent. |
 | `relation_type` | string (`"amendment"`, `"renewal"`, `"termination"`) | Required on the first link. `amendment` may change `value`, `currency`, `start_date` (effective from, display only), `end_date`, `auto_renew`, `renewal_term_months`, `notice_period_days`, `counterparty_name`, `counterparty_taxpayer_id` and `metadata`; `renewal` only `end_date` and `value`; `termination` only `end_date` (the effective date). |
-| `updated_at` | string (format: date-time) | Optional precondition: the `updated_at` the client read the contract (or this document's amendment link) with, as the API returned it. If the contract or link changed since, nothing is written and the answer is `409` with `code: ContractChanged`. Not sent, or `null`: the write applies whatever changed meanwhile (last write wins). Compared to the second; a fraction of a second, as a JavaScript date prints it, is read and ignored. New terms and a first link have nothing to have read, so sending one answers `409`; on a pending amendment, send the link's own `updated_at` (the GET on that document). Example: `"2026-10-23T12:00:00Z"`. |
+| `updated_at` | string or null (format: date-time) | Optional precondition: the `updated_at` the client read the contract (or this document's amendment link) with, as the API returned it. If the contract or link changed since, nothing is written and the answer is `409` with `code: ContractChanged`. Not sent, or `null`: the write applies whatever changed meanwhile (last write wins). Compared to the second; a fraction of a second, as a JavaScript date prints it, is read and ignored. New terms and a first link have nothing to have read, so sending one answers `409`; on a pending amendment, send the link's own `updated_at` (the GET on that document). Example: `"2026-10-23T12:00:00Z"`. |
 
 ### DocumentEnvelope
 
@@ -1279,7 +1331,7 @@ One period of the document-funnel KPI series. `period` is `YYYY-MM` (monthly) or
 
 ### DocumentVerification
 
-The verification result for a document looked up by signature hash. When not verified, most fields are null and `is_valid` is false.
+The verification result for a document looked up by signature hash. When not verified, `is_valid` is false and the fields about the signing are null.
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -1288,8 +1340,8 @@ The verification result for a document looked up by signature hash. When not ver
 | `agreement_code` | string or null | Agreement code printed on the document certificate. Example: `"550E8400-E29B-41D4-A716-446655440000"`. |
 | `status` | string or null |  Example: `"certificated"`. |
 | `page_count` | string or null |  Example: `"1"`. |
-| `signer_count` | string or null |  Example: `"1"`. |
-| `completed_count` | integer or null |  Example: `1`. |
+| `signer_count` | string or null | `null` too on a document sent with `hide_signer_count`. Example: `"1"`. |
+| `completed_count` | integer or null | As `signer_count`. Example: `1`. |
 | `completed_at` | string or null (format: date-time) | When the last signature was made. Example: `"2023-01-27T19:27:44Z"`. |
 | `certificated_at` | string or null (format: date-time) | When certification was first recorded by the document_ready event. Null when no certification event is available, including some historical documents. Example: `"2023-01-27T19:27:45Z"`. |
 | `verified_at` | string (format: date-time) | When this check ran (the time of the request). It says nothing about when the document was signed or certified. Example: `"2023-01-27T19:27:46Z"`. |
@@ -1304,6 +1356,7 @@ An origin allowed to embed the workspace's signing pages.
 | Property | Type | Description |
 | --- | --- | --- |
 | `id` | string | Embed origin ID. Example: `"6f1c2a9e0b"`. |
+| `resource` | string | Only when one is created or updated. Example: `"account_embed_origin"`. |
 | `origin` | string | Exact `scheme://host[:port]`. Example: `"https://app.example.com"`. |
 | `created_at` | string (format: date-time) |  Example: `"2026-11-04T12:05:00Z"`. |
 
@@ -1347,8 +1400,19 @@ A document activity of an envelope's trail, naming its document.
 | `event` | string | Event type code. Example: `"assignment_created"`. |
 | `message` | string |  Example: `"Assignment created by John Smith."`. |
 | `payload` | object or Array<any> or null (max items: 0) | `[]` for the events that record nothing (`document_uploaded`, `document_metadata_ready`, `document_prepared`). Otherwise an event-specific snapshot taken when the event happened, with the same keys as the webhook of that event (see **Webhook Payloads**). The common ones: `user_name` (`assignment_created`, `user_rejected_document`); `signer_full_name` (every `signer_*` and `signature_*` event); `signer_email`, `signer_whatsapp_phone_number` and `notification_method` (the `signature_*` events); `reviewer_name` (identity review decisions); `error_message` (`document_processing_failed`). `message` already carries the actor's name, translated, so clients can show it as is. A `*_at` key inside the payload is returned as an ISO 8601 string here, as in every API response, but as a Unix integer in webhook bodies. |
-| `origin` | object or null { `ip`: string or null; `user-agent`: string } | Request origin when available. |
+| `origin` | object or null { `ip`: string or null; `location`: object { `city`: string; `region`: string; `region_code`: string; `postal_code`: string; `country`: string; `continent`: string; `latitude`: string; `longitude`: string; `timezone`: string; `metro_code`: string }; `user-agent`: string } | Request origin when available. |
 | `origin.ip` | string or null | `null` when the request carried no client address. Example: `"172.19.0.1"`. |
+| `origin.location` | object { `city`: string; `region`: string; `region_code`: string; `postal_code`: string; `country`: string; `continent`: string; `latitude`: string; `longitude`: string; `timezone`: string; `metro_code`: string } | Where the address is, when known: any of the keys below. |
+| `origin.location.city` | string |  Example: `"Florianópolis"`. |
+| `origin.location.region` | string |  Example: `"Santa Catarina"`. |
+| `origin.location.region_code` | string |  Example: `"SC"`. |
+| `origin.location.postal_code` | string |  Example: `"88000-000"`. |
+| `origin.location.country` | string |  Example: `"BR"`. |
+| `origin.location.continent` | string |  Example: `"SA"`. |
+| `origin.location.latitude` | string |  Example: `"-27.59"`. |
+| `origin.location.longitude` | string |  Example: `"-48.54"`. |
+| `origin.location.timezone` | string |  Example: `"America/Sao_Paulo"`. |
+| `origin.location.metro_code` | string |  Example: `"807"`. |
 | `origin.user-agent` | string |  |
 | `created_at` | string (format: date-time) |  Example: `"2022-07-19T19:28:13Z"`. |
 | `document_id` * | string | The document the activity is about. Example: `"document-id-example"`. |
@@ -1362,10 +1426,12 @@ An envelope as sent: on creation, and to estimate what creating it would cost.
 | --- | --- | --- |
 | `name` * | string (min length: 1) (max length: 255) | What the invitation calls what is being signed, in place of a document's name. `<` is refused (`400`). Example: `"Contrato de prestação de serviços"`. |
 | `message` | string or null | Optional message sent to every signer; their invitation adds the names of the documents they are on. Example: `"Segue o contrato e seus anexos."`. |
-| `max_total_credits` | number (min: 0) | Optional ceiling on what this request may spend, as on an assignment: refused with `409` and code `CreditCeilingExceeded`, nothing created or charged, when the envelope's total credits are above it. A value that is not a number of credits, zero or more, answers `400`; numeric text counts, as a form-encoded body sends it. The estimate ignores it. Example: `1.5`. |
-| `allow_handoff` | boolean | Paid plans only. A verified Email or Whatsapp signer can transfer all remaining eligible documents in the envelope once. One invitation is charged at the original channel price. |
+| `max_total_credits` | number or null (min: 0) | Optional ceiling on what this request may spend (`null` or left out, none), as on an assignment: refused with `409` and code `CreditCeilingExceeded`, nothing created or charged, when the envelope's total credits are above it. A value that is not a number of credits, zero or more, answers `400`; numeric text counts, as a form-encoded body sends it. The estimate ignores it. Example: `1.5`. |
+| `allow_handoff` | boolean or null | Paid plans only. A verified Email or Whatsapp signer can transfer all remaining eligible documents in the envelope, each document once. One invitation is charged, by the original channel, at the price in effect then. |
 | `reminder` | string or null (`"daily"`, `"weekly"`) | Automatic e-mail reminders, as on an assignment, for the whole envelope: each signer gets one for all their documents of it still to sign, from their invitation, and stopping them stops the envelope's. A document added later takes the envelope's. Left out or `null`, none; anything else answers `400`, and any on the free plan `403` (`PlanRestricted`). The estimate checks it and prices nothing for it. Example: `"weekly"`. |
 | `require_signature_image` | boolean or null | `true`: a signer signs only once they have a signature image, as in **Create assignment**, for every document of the envelope; one added later takes the envelope's. A `DigitalCertificate` signer needs none. `false`, `null` or left out, signing as before; anything else answers `400`. Example: `false`. |
+| `hide_signers` | boolean or null | Paid plans only (`403`, `PlanRestricted`). `true`: the signers are hidden from each other, as in **Create assignment**, on every document of the envelope; one added later takes the envelope's. Not with a `DigitalCertificate` signer (`400`). `false`, `null` or left out, as before; anything else answers `400`. Example: `false`. |
+| `hide_signer_count` | boolean or null | Only with `hide_signers: true` (`400` otherwise): the signers are not told how many they are, as in **Create assignment**; a document added later takes the envelope's. Example: `false`. |
 | `signers` * | Array<object { `id*`: string (min length: 1); `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `embedded`: boolean; `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }> (min items: 1) (max items: 20) | Every signer of the envelope, once, by id: up to 20. They all sign at once: an envelope takes no `step`. |
 | `signers[].id` * | string (min length: 1) | An existing signer's ID. Example: `"id-example"`. |
 | `signers[].verification_method` | string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`) | As on an assignment. A `DigitalCertificate` signer signs only virtual documents, alone on each, each with their certificate, and is charged on each. An `IdDocumentFaceMatchBasic` signer checks their identity once for the whole envelope, and is charged for it once. Example: `"Email"`. |
@@ -1380,14 +1446,16 @@ A document of an envelope, as sent on creation (`documents[]`) and when added.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `id` * | string (min length: 1) | A `metadata_ready` document of the workspace with no assignment. Example: `"id-example"`. |
+| `id` * | string (min length: 1) | A `metadata_ready` document of the workspace with no assignment, filed under the same team as the envelope's other documents, or under none as they are (`400` otherwise). Example: `"id-example"`. |
 | `method` | string (`"virtual"`, `"collect"`) | As on an assignment: `virtual` (the default), signed on its virtual page, or `collect`, signed on the fields placed in `entries`. |
-| `entries` | Array<object { `page_id*`: string; `fields*`: Array<object { `signer_id*`: string; `field_id*`: string; `display_settings*`: [`DisplaySettings`](#displaysettings) }> }> (min items: 1) | Required for `collect`, as on an assignment: the fields placed on each page of the document. Its signers are the ones on its fields, exactly its `signer_ids`. |
+| `entries` | Array<object { `page_id*`: string; `fields*`: Array<object { `signer_id*`: string; `field_id*`: string; `display_settings*`: [`DisplaySettings`](#displaysettings); `field_name`: string or null (max length: 255); `field_required`: boolean or null }> }> (min items: 1) | Required for `collect`, as on an assignment: the fields placed on each page of the document. Its signers are the ones on its fields, exactly its `signer_ids`. |
 | `entries[].page_id` * | string | A page of the document. |
-| `entries[].fields` * | Array<object { `signer_id*`: string; `field_id*`: string; `display_settings*`: [`DisplaySettings`](#displaysettings) }> | The fields placed on this page. A page with none adds nothing, as on an assignment. |
+| `entries[].fields` * | Array<object { `signer_id*`: string; `field_id*`: string; `display_settings*`: [`DisplaySettings`](#displaysettings); `field_name`: string or null (max length: 255); `field_required`: boolean or null }> | The fields placed on this page. A page with none adds nothing, as on an assignment. |
 | `entries[].fields[].signer_id` * | string | A signer of the document. |
 | `entries[].fields[].field_id` * | string | A field definition of the workspace. |
 | `entries[].fields[].display_settings` * | [`DisplaySettings`](#displaysettings) |  |
+| `entries[].fields[].field_name` | string or null (max length: 255) | The field's name on this document, shown to the signer in place of its definition's, which stays as it is. Its definition's when left out, `null` or blank. Not text, longer than 255 characters (an emoji counts as about 13) or with HTML, `400`. Not used for a `signature`, `initial` or `signatureDate` field. Example: `"Cargo na empresa"`. |
+| `entries[].fields[].field_required` | boolean or null | Whether this document needs the field's value, in place of its definition's `is_required`, which stays as it is: `false`, the signer may leave it empty; `true`, they must fill it. Its definition's when left out or `null`; anything else, `400`. Not used for a `signature`, `initial` or `signatureDate` field, always required. Example: `false`. |
 | `signer_ids` * | Array<string> (min items: 1) | The signers of this document, each listed once: on creation, signers listed in `signers`; when added, signers of the envelope's documents. Example: `["fa8c140cb49b79f940aab95fddd"]`. |
 | `expires_at` | string or number or null | This document's expiration, read as on an assignment, at least one hour in the future. Text is read as a date: ISO 8601 is the format to send (a UTC offset in the value is honored, a value without one is read as UTC, and a date alone means 23:59 UTC that day), and text that is a number is Unix time. A number is Unix time in seconds, its fraction dropped. Null, 0, an empty text or leaving it out means no expiration; a value that can't be read as a date answers `400`. Example: `"2026-12-31T23:59:59Z"`. |
 | `copy_receiver_ids` | Array<string> | Signer IDs that only receive a copy of this document, as on an assignment. Example: `["cr8c140cb49b79f940aab95fddd"]`. |
@@ -1576,16 +1644,28 @@ Body of `POST /v1/oauth/token`. Sent form-encoded per RFC 6749, or as JSON.
 | Property | Type | Description |
 | --- | --- | --- |
 | `grant_type` * | string (`"authorization_code"`, `"refresh_token"`, `"urn:ietf:params:oauth:grant-type:token-exchange"`) | `urn:ietf:params:oauth:grant-type:token-exchange` is for internal service clients only (Assinafy's own MCP server) — an ordinary confidential or public client authenticates with it and always gets `invalid_client`, exactly as an unrecognized client would. Everyday integrators use `authorization_code` and `refresh_token`. |
-| `code` | string |  |
-| `redirect_uri` | string (format: uri) |  |
-| `code_verifier` | string | RFC 7636: 43-128 characters from [A-Za-z0-9-._~]. Shorter values are rejected with `invalid_grant`. |
-| `refresh_token` | string |  |
+| `code` | string | Required for `authorization_code`. |
+| `redirect_uri` | string (format: uri) | Required for `authorization_code`. |
+| `code_verifier` | string | Required for `authorization_code`. RFC 7636: 43-128 characters from [A-Za-z0-9-._~]. Shorter values are rejected with `invalid_grant`. |
+| `refresh_token` | string | Required for `refresh_token`. |
 | `client_id` * | string |  |
 | `client_secret` | string | Confidential clients only. Public clients authenticate with PKCE and are never issued a secret; the token-exchange grant requires a confidential, internal-service client and therefore always requires this. |
 | `resource` | string (format: uri) | RFC 8707 resource indicator. For `authorization_code`/`refresh_token`, optional; when present it must be the `resource` value published by /.well-known/oauth-protected-resource and must match the one sent to /authorize, otherwise `invalid_target`. For the token-exchange grant it is REQUIRED and must equal this API's own resource identifier exactly (never a front-end resource such as the MCP server), otherwise `invalid_target`. |
-| `subject_token` | string | Token-exchange grant only. The front-end resource's access token being traded in. Must be a live, original (never itself exchanged) token minted for a resource this server issues tokens for, other than this API's own audience. |
+| `subject_token` | string | Token-exchange grant only. Required. The front-end resource's access token being traded in. Must be a live, original (never itself exchanged) token minted for a resource this server issues tokens for, other than this API's own audience. |
 | `subject_token_type` | string (`"urn:ietf:params:oauth:token-type:access_token"`) | Token-exchange grant only. Required; only `urn:ietf:params:oauth:token-type:access_token` is supported. |
 | `requested_token_type` | string (`"urn:ietf:params:oauth:token-type:access_token"`) | Token-exchange grant only. Optional; when present it must agree with the only type this server issues. |
+
+### PublicDocument
+
+What anyone with the document's ID sees of it.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `resource` | string |  Example: `"document"`. |
+| `id` | string |  Example: `"id-example"`. |
+| `name` | string |  Example: `"Contract.pdf"`. |
+| `page_count` | string | Number of pages, as text. Example: `"3"`. |
+| `created_by` | string | Name of who sent it, or of the workspace. Example: `"Jane Doe"`. |
 
 ### PushPreferences
 
@@ -1628,7 +1708,7 @@ A **Create assignment** or **Create envelope** request kept until `send_at`, the
 | `document_ids` * | Array<string> | The documents it sends: one for an assignment, the envelope's for an envelope. A deleted document is left out. Example: `["615601fab04c0a3147bb1246"]`. |
 | `status` * | string (`"pending"`, `"processing"`, `"sent"`, `"cancelled"`, `"failed"`) | `pending` until `send_at` (or **Send a scheduled send now**); `processing` while its request is being made; then `sent` (the request was made; its invitations go out right after), `failed` or, if cancelled while pending, `cancelled`. A send whose run was interrupted while `processing` made nothing, and fails within about an hour. Example: `"pending"`. |
 | `send_at` * | string (format: date-time) | When it was scheduled to go. It stays as scheduled when the send is postponed (`next_attempt_at`). Example: `"2026-11-20T12:00:00Z"`. |
-| `next_attempt_at` * | string or null (format: date-time) | Set while a `pending` send is postponed by the free plan's daily signer email limit: when it is tried again, as the limit has room for its invitations then. `null` for a send that was never held back. Example: `null`. |
+| `next_attempt_at` * | string or null (format: date-time) | Set while a `pending` send is postponed by the free plan's daily signer email limit: when it is tried again, as the limit has room for its invitations then. `null` for a send that was never held back; once the send is over it keeps its last value. Example: `null`. |
 | `assignment_id` * | string or null | The assignment it created, once an `assignment` is `sent`. Example: `null`. |
 | `envelope_id` * | string or null | The envelope it created, once an `envelope` is `sent`; `null` again once the envelope is deleted. Example: `null`. |
 | `failure_reason` * | string or null | Why it was not sent, once `failed`: the refusal the create route answered then (no documents or credits left, a signer removed, the document already sent, the plan without Envelopes), that the workspace is being deleted, that the member who scheduled it left the workspace, or that the free plan's daily signer email limit held it back for 7 days after `send_at`. Written in Portuguese. Example: `null`. |
@@ -1698,6 +1778,18 @@ A signing party belonging to a workspace account.
 | `review_note` | string or null |  Example: `"Conferido por videochamada."`. |
 | `completed_at` | string or null (format: date-time) |  Example: `"2026-10-13T21:05:00Z"`. |
 
+### SignerReplacementPreview
+
+What passes to a new person when a signer hands off or is replaced.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `documents` * | Array<object { `id`: string; `name`: string }> | The pending documents that change hands together, all of the signer's in an envelope. Send their ids back in this order. |
+| `documents[].id` | string |  Example: `"id-example"`. |
+| `documents[].name` | string |  Example: `"document.pdf"`. |
+| `channels` * | Array<string (`"Email"`, `"Whatsapp"`)> | How the new person is invited and verified, as the signer was: they need contact details for each. Example: `["Email"]`. |
+| `credits` * | number | What the new invitation costs the workspace; `0` when it is free or the signer's step has not started yet, and always `0` in the signer's own read. Example: `0`. |
+
 ### SignerSelf
 
 The current signer, as returned by `GET /v1/signers/self`. Extends Signer with the signature-state flags that are only computed for the authenticated signer.
@@ -1741,7 +1833,7 @@ The document as its signer reads it with the access code: the document with `cur
 | `tags[].id` | string |  |
 | `tags[].name` | string |  |
 | `tags[].color` | string or null | 6-char hex without leading #. Example: `"ff8800"`. |
-| `assignment` | [`Assignment`](#assignment) or null | The document's assignment, or `null` before one is created. The server decides when it is included, whatever `expand` the request sends: the document list, `GET /v1/documents/{documentId}`, the signer's document list and document creation from a template always include it; `/documents/search` and the upload response never do. Only the rename response follows `?expand=assignment`. |
+| `assignment` | [`Assignment`](#assignment) or null | The document's assignment, or `null` before one is created. The server decides when it is included, whatever `expand` the request sends: the document list, `GET /v1/documents/{documentId}`, the signer's document list and document creation from a template always include it; `/documents/search` and the upload response never do. Only the rename, cancel and team-move responses follow `?expand=assignment`. |
 | `pages` | Array<[`DocumentPage`](#documentpage)> | The document's pages. Included on the same responses as `assignment`, and also on the upload response. |
 | `awaiting_certification` | boolean | Only on `GET /v1/accounts/{accountId}/documents/search?expand=awaiting_certification`, not in other document lists or webhooks: whether everyone has signed and the document only waits to be certificated. Its `status` is still `pending_signature` then, and becomes `certificating` when the certification starts. |
 | `envelope_id` | string or null | Only on `GET /v1/documents/{documentId}?expand=envelope_id` read by the workspace, not in document lists or webhooks, so their payloads keep their shape: the envelope this document is in, or `null` for a document sent on its own, taken out of its envelope, or whose envelope was deleted. Example: `null`. |
@@ -1751,7 +1843,7 @@ The document as its signer reads it with the access code: the document with `cur
 | `has_contract` | boolean | Only on `GET /v1/documents/{documentId}` read by the workspace, while the environment has contract tracking on: not with a signer's access code, not in document lists or webhooks, and left out when the lookup fails, so a missing key means unknown. Whether `GET /v1/accounts/{accountId}/documents/{documentId}/contract` answers with contract terms, the document's own or those of a contract it amends whose document still exists, so a page can lay out the contract section before reading it. Example: `true`. |
 | `created_at` | string (format: date-time) |  Example: `"2026-06-03T03:54:16Z"`. |
 | `updated_at` | string (format: date-time) |  Example: `"2026-06-03T03:54:16Z"`. |
-| `current_signer` * | [`Signer`](#signer) plus object { `verification_method`: string; `notification_methods`: Array<string> or null; `completed`: boolean } | This signer. Once the code is closed, only `id` and the last three. |
+| `current_signer` * | [`Signer`](#signer) plus object { `verification_method`: string; `notification_methods`: Array<string> or null; `completed`: boolean; `role`: string (`"approver"`); `allow_handoff`: boolean (`true`) } | This signer. Once the code is closed, only `id`, `verification_method`, `notification_methods` and `completed`. |
 | `current_signer.resource` | string | Present in single-resource responses. Example: `"signer"`. |
 | `current_signer.id` | string |  Example: `"id-example"`. |
 | `current_signer.full_name` | string |  Example: `"John Signer"`. |
@@ -1762,7 +1854,9 @@ The document as its signer reads it with the access code: the document with `cur
 | `current_signer.language` | string or null (`"pt-BR"`, `"en"`) | The language the signer chose on the signing page, kept for their later signature requests in the workspace and for the e-mails sent to them. `null` until they choose one: their e-mails are then in Brazilian Portuguese. Example: `null`. |
 | `current_signer.verification_method` | string | This signature request's verification method. Example: `"Email"`. |
 | `current_signer.notification_methods` | Array<string> or null | This signature request's notification methods; `null` on requests stored before they were recorded. Example: `["Email"]`. |
-| `current_signer.completed` | boolean | Whether this signer has signed. Example: `false`. |
+| `current_signer.completed` | boolean | Whether this signer has signed, or this approver approved. Example: `false`. |
+| `current_signer.role` | string (`"approver"`) | Only for an approver, who approves or rejects instead of signing and never has `allow_handoff`; left out for a signer. |
+| `current_signer.allow_handoff` | boolean (`true`) | Only when the sender lets this signer pass the document to another person (`POST /v1/signers/handoff`); left out otherwise. |
 | `is_signer_access_closed` * | boolean | Whether the code is closed. Example: `false`. |
 | `require_scroll_to_end` | boolean | Only on `GET /v1/sign` with `?expand=require_scroll_to_end`, while the code is open: whether the document was sent with `require_scroll_to_end`. When `true`, the page holds the signing action until the signer has scrolled the document to its end, then signs with `?scrolled_to_end=true`. Example: `false`. |
 | `certified_copy` * | object { `available*`: boolean; `notification_method*`: string or null (`"Email"`, `"Whatsapp"`); `resends_left*`: integer or null } | Whether the signer can ask for the certified copy again (`POST /v1/sign/certified-copy`). |
@@ -1782,7 +1876,7 @@ One entry per signer whose turn has come. The link depends on how the signer get
 
 ### Tag
 
-A workspace-scoped label. Names are unique per workspace (case-insensitive).
+A workspace-scoped label. Names are unique per workspace, whatever their case and accents.
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -1834,7 +1928,7 @@ A reusable document template.
 | `id` | string |  Example: `"id-example"`. |
 | `team_id` | string or null | The team the template is filed under, all of whose members see it whatever the team's visibility (a `sender` team limits only its documents and envelopes), and under which the documents sent from it go; `null` when everyone in the workspace sees it. Example: `null`. |
 | `name` | string |  Example: `"template.pdf"`. |
-| `document_name` | string or null | The uploaded file's name, which Update template can change. It does not name the documents created from the template: they take the `name` sent to Create from template, or the template's `name`. |
+| `document_name` | string or null | The uploaded file's name. It does not name the documents created from the template: they take the `name` sent to Create from template, or the template's `name`. |
 | `message` | string or null | Default invitation message. |
 | `status` | string (`"New"`, `"Uploading"`, `"Uploaded"`, `"Processing"`, `"Ready"`, `"Failed"`) | As the list's `status` filter takes it: `Uploading` and `Uploaded` while the file is stored, `Processing` while its pages are read, then `Ready`, or `Failed`. Example: `"Ready"`. |
 | `pages` | Array<[`TemplatePage`](#templatepage)> |  |
@@ -1843,7 +1937,7 @@ A reusable document template.
 | `tags[].id` | string |  |
 | `tags[].name` | string |  |
 | `tags[].color` | string or null | 6-char hex without leading #. Example: `"ff8800"`. |
-| `default_document_tags` | Array<object { `id`: string; `name`: string; `color`: string or null }> | Applied to documents created from this template; only returned by the single-template endpoint. |
+| `default_document_tags` | Array<object { `id`: string; `name`: string; `color`: string or null }> | Applied to documents created from this template. Always on **Get template**; the other routes return them only with `expand=default_document_tags`. |
 | `default_document_tags[].id` | string |  |
 | `default_document_tags[].name` | string |  |
 | `default_document_tags[].color` | string or null | 6-char hex without leading #. Example: `"ff8800"`. |
@@ -1878,8 +1972,9 @@ A reusable document template.
 | Property | Type | Description |
 | --- | --- | --- |
 | `id` | string |  |
-| `name` | string |  Example: `"Editor"`. |
-| `assignment_type` | string |  Example: `"Editor"`. |
+| `resource` | string | Only when a role is created or updated. Example: `"template_role"`. |
+| `name` | string | The `Editor` role is named `TemplateEditor`. Example: `"TemplateEditor"`. |
+| `assignment_type` | string (`"Editor"`, `"Signer"`, `"CopyReceiver"`) |  Example: `"Editor"`. |
 | `created_at` | string (format: date-time) |  |
 | `updated_at` | string (format: date-time) |  |
 
@@ -1900,7 +1995,7 @@ A single webhook delivery-history entry.
 | --- | --- | --- |
 | `resource` | string | Always `activity_dispatching_history` in single-resource responses. Example: `"activity_dispatching_history"`. |
 | `id` | string | Dispatch entry ID. Example: `"a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6"`. |
-| `event` | string | Event type that triggered the dispatch. Example: `"document_ready"`. |
+| `event` | string or null | Event type that triggered the dispatch; `null` when its activity no longer exists. Example: `"document_ready"`. |
 | `activity_id` | integer | Internal activity ID associated with the dispatch. Example: `456`. |
 | `endpoint_id` | string or null | ID of the webhook endpoint the delivery was sent to (`null` once that endpoint is deleted). Example: `"endpoint-id-example"`. |
 | `endpoint` | string or null | URL that received the request. Example: `"https://example.com/webhook"`. |
@@ -1912,7 +2007,7 @@ A single webhook delivery-history entry.
 | `will_retry` | boolean | Whether another attempt follows this one. `false` on a delivered entry and on the last attempt of a failed one. Example: `true`. |
 | `duration_ms` | integer or null | How long the endpoint took to answer or fail, in milliseconds. `null` when no request was sent (a host that does not resolve, an address that is not public) and on entries recorded before it was measured. Example: `184`. |
 | `http_status` | integer or null | HTTP status returned (null if connection failed). Example: `200`. |
-| `response_body` | string or null | Endpoint response body, truncated to 2000 chars. `null` unless the requester is an owner of the workspace. Example: `"OK"`. |
+| `response_body` | string or null | Endpoint response body; one over 2,000 bytes is cut there and ends in `... (truncated)`. `null` unless the requester is an owner of the workspace. Example: `"OK"`. |
 | `error` | string or null | Delivery error message, if any. Example: `null`. |
 | `created_at` | string (format: date-time) |  Example: `"2024-01-15T10:30:00Z"`. |
 | `updated_at` | string (format: date-time) |  Example: `"2024-01-15T10:30:00Z"`. |
@@ -1926,8 +2021,8 @@ A URL that receives the account's webhook events. Every active endpoint subscrib
 | `resource` | string | Always `activity_event_subscription` in single-resource responses. Example: `"activity_event_subscription"`. |
 | `id` | string | Endpoint ID. Example: `"id-example"`. |
 | `name` | string or null | Label to tell endpoints apart. Example: `"ERP"`. |
-| `url` | string (format: uri) | URL that receives the events; `https` is required for a new or changed URL. Example: `"https://example.com/webhooks/assinafy"`. |
-| `email` | string (format: email) | Contact email for delivery-failure notices. Example: `"ops@example.com"`. |
+| `url` | string or null (format: uri) | URL that receives the events; `https` is required for a new or changed URL. `null` on an endpoint switched off before it was ever set up. Example: `"https://example.com/webhooks/assinafy"`. |
+| `email` | string or null (format: email) | Contact email for delivery-failure notices; `null` as `url`. Example: `"ops@example.com"`. |
 | `events` | Array<string> | Event types delivered to this endpoint (see **List webhook event types**). Example: `["document_ready","signer_signed_document"]`. |
 | `is_active` | boolean | Whether events are delivered to this endpoint. Example: `true`. |
 | `is_held` | boolean | Whether deliveries are paused after 10 failures in a row: we probe the endpoint on a growing schedule and deliver what it missed when it answers (see **Delivery contract**). Sending `url` for an active endpoint, or `is_active: true`, lifts the pause and queues the events it missed oldest first. Example: `false`. |
@@ -1953,7 +2048,7 @@ Body of every webhook delivery. Timestamps in the body (`created_at`, and the `*
 | `id` * | integer | ID of the activity that produced the event. Example: `184467`. |
 | `event` * | string | Event type. See **List webhook event types**; `webhook_test` is sent only by **Send a test delivery**. Example: `"signer_viewed_document"`. |
 | `message` | string or null | Reserved; currently always `null`. Example: `null`. |
-| `payload` | object or Array<any> or null (max items: 0); additional values: any | Event-specific parameters. Events without parameters can carry `[]` or `null`. |
+| `payload` | object or Array<any> or null; additional values: any (max items: 0) | Event-specific parameters. Events without parameters can carry `[]` or `null`. |
 | `origin` | object or null { `ip`: string; `user-agent`: string } | Where the action came from, when it was triggered by a request. |
 | `origin.ip` | string |  Example: `"203.0.113.7"`. |
 | `origin.user-agent` | string |  Example: `"Mozilla/5.0"`. |

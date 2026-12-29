@@ -2,6 +2,27 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.12.0] - 2026-12-29
+
+### Added
+
+- Reuse an idempotency key when uploading a document or creating an account, team, signer, field or tag.
+- Hide signers, and optionally their number, on assignments, envelopes, scheduled sends and template documents.
+- Rename a collect field or change whether it is required for a single document.
+- Cancel links already sent when replacing a signer's email or WhatsApp number with `cancel_previous_links`.
+- Request tag usage counts with `documents.list_tags(expand:)`.
+- Run the test suite on Ruby 4.1.
+
+### Fixed
+
+- Accept several contacts in one template role, and numbers or `true` as editor field values.
+- Accept a template signer who is also the copy receiver.
+- Include signing steps and embedded signers in template estimates.
+- Estimate a collect assignment without field placements.
+- Accept `signer_ids` beside an empty `signers` list, nil account colors and team visibility, and an empty tag color.
+- Reject malformed download tokens when resending a certified copy, and names, messages, emails and webhook URLs that exceed
+  the API's length limits, before sending.
+
 ## [2.11.0] - 2026-12-24
 
 ### Added

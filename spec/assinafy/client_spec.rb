@@ -367,6 +367,7 @@ RSpec.describe Assinafy::Client do
     it 'preflights the assignment options before uploading' do
       [{ message: 123 }, { expires_at: 20_261_231 }, { copy_receivers: 'cc-1' }, { copy_receivers: [''] },
        { reminder: 'monthly' }, { require_scroll_to_end: 'true' }, { allow_handoff: 0 }, { require_signature_image: 1 },
+       { hide_signer_count: true }, { hide_signers: 'yes' },
        { approvers: [{ id: 'reviewer', verification_method: 'DigitalCertificate' }] }].each do |bad|
         expect do
           client.upload_and_request_signatures(source: pdf_source, signers: signers, **bad)
@@ -387,7 +388,7 @@ RSpec.describe Assinafy::Client do
         source: pdf_source, signers: signers,
         expires_at: '2099-12-31T23:59:00Z', copy_receivers: %w[cc-1], reminder: 'weekly',
         require_scroll_to_end: true, require_signature_image: true,
-        approvers: [{ id: 'reviewer' }], allow_handoff: false
+        approvers: [{ id: 'reviewer' }], allow_handoff: false, hide_signers: true, hide_signer_count: false
       )
 
       expect(
@@ -396,11 +397,10 @@ RSpec.describe Assinafy::Client do
             'signers'                 => [{ 'id' => 'signer-1' }],
             'expires_at'              => '2099-12-31T23:59:00Z',
             'copy_receiver_ids'       => %w[cc-1],
-            'reminder'                => 'weekly',
-            'approvers'               => [{ 'id' => 'reviewer' }],
-            'allow_handoff'           => false,
-            'require_scroll_to_end'   => true,
-            'require_signature_image' => true
+            'reminder'  => 'weekly',
+            'approvers' => [{ 'id' => 'reviewer' }], 'allow_handoff' => false,
+            'hide_signers' => true, 'hide_signer_count' => false,
+            'require_scroll_to_end' => true, 'require_signature_image' => true
           )
         )
       ).to have_been_made

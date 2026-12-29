@@ -347,12 +347,14 @@ RSpec.describe Assinafy::Resources::SignerDocumentResource do
     end
 
     it 'resends from an expired link without workspace credentials' do
-      path = "#{base_url}/signers/downloads/link-token/resend"
+      path = "#{base_url}/signers/downloads/#{'a' * 64}/resend"
       stub_request(:post, path).with { |request| without_workspace_auth?(request) }
                                .to_return(api_envelope({ 'available' => false, 'resends_left' => 0 }))
 
-      expect(resource.resend_certified_copy('link-token')).to include('resends_left' => 0)
-      expect { resource.resend_certified_copy('') }.to raise_error(Assinafy::ValidationError)
+      expect(resource.resend_certified_copy('a' * 64)).to include('resends_left' => 0)
+      ['', 'link-token', 'A' * 64].each do |token|
+        expect { resource.resend_certified_copy(token) }.to raise_error(Assinafy::ValidationError)
+      end
     end
   end
 end

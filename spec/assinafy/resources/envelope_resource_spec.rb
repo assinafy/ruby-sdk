@@ -35,6 +35,22 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
       .to raise_error(Assinafy::ValidationError, /allow_handoff/)
   end
 
+  it 'hides signers on create, estimate and schedule, but not with a certificate signer' do
+    hidden = payload.merge(hide_signers: true, hide_signer_count: true)
+    stub_request(:post, base_url).with(body: hidden).to_return(api_envelope(envelope))
+    stub_request(:post, "#{base_url}/estimate-cost").with(body: hidden).to_return(api_envelope({ total_credits: 0 }))
+    stub_request(:post, base_url.sub('envelopes', 'scheduled-sends'))
+      .with(body: hash_including('hide_signers' => true, 'hide_signer_count' => true))
+      .to_return(api_envelope({ id: 'send' }))
+    expect([resource.create(hidden), resource.estimate_cost(hidden)]).to eq([envelope, { 'total_credits' => 0 }])
+    expect(resource.schedule(hidden, send_at: Time.now.to_i + 7200)).to eq('id' => 'send')
+
+    certificate = [{ id: 'signer', verification_method: 'DigitalCertificate' }]
+    [{ hide_signer_count: true }, { hide_signers: 1 }, { hide_signers: true, signers: certificate }].each do |bad|
+      expect { resource.create(payload.merge(bad)) }.to raise_error(Assinafy::ValidationError, /hide_signer/)
+    end
+  end
+
   it 'lists paginated envelopes with the workspace override and filters' do
     stub_request(:get, base_url.sub('/acc/', '/override/'))
       .with(query: { status: 'open', 'per-page' => 10 })

@@ -9,6 +9,29 @@ RSpec.describe Assinafy::Resources::SignerResource do
   end
   let(:resource) { described_class.new(connection, 'test-account') }
 
+  describe 'replacing a contact' do
+    let(:url) { "#{base_url}/accounts/test-account/signers/s" }
+
+    it 'cancels links already sent only when a new contact replaces the old one' do
+      body = { email: 'new@example.com', cancel_previous_links: true }
+      stub_request(:put, url).with(body: body).to_return(api_envelope({ id: 's' }))
+      expect(resource.update('s', body)).to eq('id' => 's')
+
+      [{ email: nil }, { phone: '' }].each do |cleared|
+        expect { resource.update('s', { cancel_previous_links: true, **cleared }) }
+          .to raise_error(Assinafy::ValidationError, /cleared/)
+      end
+      expect { resource.update('s', cancel_previous_links: 'yes') }
+        .to raise_error(Assinafy::ValidationError, /cancel_previous_links/)
+    end
+
+    it 'rejects names and addresses longer than the API accepts' do
+      expect { resource.create(full_name: 'x' * 256) }.to raise_error(Assinafy::ValidationError, /255/)
+      expect { resource.create(full_name: 'Example', email: "#{'x' * 243}@example.com") }
+        .to raise_error(Assinafy::ValidationError, /email/)
+    end
+  end
+
   describe 'participant workflow' do
     let(:query) { { 'signer-access-code' => 'code' } }
     let(:recipient) { { document_ids: %w[b a], full_name: 'Alex Lee', reason: 'New contact' } }

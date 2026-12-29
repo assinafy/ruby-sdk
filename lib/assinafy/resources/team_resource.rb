@@ -18,6 +18,9 @@ module Assinafy
 
       # @param payload [Hash] name (1–64 characters) and optional visibility (team or sender)
       # @param account_id_override [String, nil] workspace ID
+      # @param options [Hash] the same fields as keywords
+      # @option options [String] :idempotency_key sent as the Idempotency-Key header; reuse it after a lost
+      #   response to get the team created by the first request instead of a second one
       # @return [Hash] created team
       # @raise [ValidationError] for invalid fields or account ID
       # @raise [ApiError, NetworkError] on request failure
@@ -25,9 +28,11 @@ module Assinafy
       # @example JSON body
       #   client.teams.create(name: 'Legal', visibility: 'sender')
       #   # => { 'id' => 'legal', 'name' => 'Legal', 'visibility' => 'sender', 'member_ids' => [] }
-      def create(payload, account_id_override = nil)
-        body = team_body(payload, creating: true)
-        call('Failed to create team') { http_post(teams_path(account_id_override), body) }
+      def create(payload = {}, account_id_override = nil, **options)
+        params, headers = creation_request(payload, options)
+        body = team_body(params, creating: true)
+        path = teams_path(account_id_override)
+        call('Failed to create team') { http_post(path, body, headers: headers) }
       end
 
       # @param team_id [String] existing team
@@ -120,7 +125,9 @@ module Assinafy
         body = require_payload(payload).transform_keys(&:to_s)
         reject_unknown_keys!(body, %w[name visibility], 'team fields')
         require_string(body['name'], 'name', max_length: 64) if creating || body.key?('name') || body.empty?
-        require_one_of(body['visibility'], %w[team sender], 'visibility') if body.key?('visibility')
+        unless body['visibility'].nil? && (creating || !body.key?('visibility'))
+          require_one_of(body['visibility'], %w[team sender], 'visibility')
+        end
         body
       end
     end

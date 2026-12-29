@@ -41,11 +41,12 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
 
     it 'previews and replaces with workspace credentials, ordered document IDs and a zero ceiling' do
       auth = { 'X-Api-Key' => 'test-key' }
-      stub_request(:get, path).with(headers: auth).to_return(api_envelope({ document_ids: %w[doc other] }))
+      documents = [{ id: 'doc' }, { id: 'other' }]
+      stub_request(:get, path).with(headers: auth).to_return(api_envelope({ documents: documents }))
       preview = resource.replacement_preview('doc', 'original')
       body = { document_ids: %w[doc other], signer_id: 'new', reason: 'New contact', max_total_credits: 0 }
       stub_request(:post, path).with(headers: auth, body: body).to_return(api_envelope([]))
-      result = resource.replace_signer('doc', 'original', document_ids: preview.fetch('document_ids'),
+      result = resource.replace_signer('doc', 'original', document_ids: preview.fetch('documents').map { |d| d['id'] },
                                        replacement_signer_id: 'new', reason: 'New contact', max_total_credits: 0)
       expect(result).to eq([])
     end
@@ -434,6 +435,61 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
         .to raise_error(Assinafy::ApiError) { |e| expect(e.error_code).to eq('SignatureMissing') }
     end
 
+    it 'hides signers on creation and pricing with the same local refusals' do
+      resource = described_class.new(connection)
+      body = { method: 'virtual', signers: [{ id: 's' }], hide_signers: true, hide_signer_count: true }
+      path = "#{base_url}/documents/doc/assignments"
+      stub_request(:post, path).with(body: body).to_return(api_envelope({ id: 'created' }))
+      stub_request(:post, "#{path}/estimate-cost").with(body: body).to_return(api_envelope({ total_credits: 0 }))
+      expect(resource.create('doc', body)).to eq('id' => 'created')
+      expect(resource.estimate_cost('doc', body)).to eq('total_credits' => 0)
+
+      certificate = [{ id: 's', verification_method: 'DigitalCertificate' }]
+      [{ hide_signer_count: true }, { hide_signers: false, hide_signer_count: true }, { hide_signers: 'yes' },
+       { hide_signers: true, signers: certificate }].each do |bad|
+        %i[create estimate_cost].each do |call|
+          expect { resource.public_send(call, 'doc', { signers: ['s'] }.merge(bad)) }
+            .to raise_error(Assinafy::ValidationError, /hide_signer/)
+        end
+      end
+    end
+
+    it 'estimates a collect assignment without placements and checks overrides on anonymous ones' do
+      resource = described_class.new(connection)
+      body = { method: 'collect', signers: [{ verification_method: 'Email' }] }
+      stub_request(:post, "#{base_url}/documents/doc/assignments/estimate-cost")
+        .with(body: body).to_return(api_envelope({ total_credits: 0 }))
+      expect(resource.estimate_cost('doc', body)).to eq('total_credits' => 0)
+
+      entries = [{ page_id: 'p', fields: [{ signer_id: 's', field_id: 'f', field_required: 'no' }] }]
+      expect { resource.estimate_cost('doc', body.merge(entries: entries)) }
+        .to raise_error(Assinafy::ValidationError, /field_required/)
+      [{ method: 'collect' }, { method: 'collect', signers: [] }].each do |empty|
+        expect { resource.estimate_cost('doc', empty) }.to raise_error(Assinafy::ValidationError, /signer/)
+      end
+      expect { resource.create('doc', method: 'collect', signers: ['s']) }
+        .to raise_error(Assinafy::ValidationError, /entries/)
+    end
+
+    it 'falls back to signer_ids beside an empty signers list and bounds the message' do
+      expect(described_class.build_payload(signers: [], signer_ids: ['s'])['signers']).to eq([{ 'id' => 's' }])
+      expect { described_class.build_payload(signers: ['s'], message: 'x' * 65_536) }
+        .to raise_error(Assinafy::ValidationError, /65535/)
+    end
+
+    it 'overrides a field name and requirement for one document' do
+      field = { field_id: 'f', signer_id: 's', field_name: 'Reference', field_required: false,
+                display_settings: { left: 0, top: 0, width: 1, height: 1, fontSize: 1 } }
+      entries = ->(changes) { [{ page_id: 'p', fields: [field.merge(changes)] }] }
+      payload = described_class.build_payload(method: 'collect', entries: entries.call({}))
+      expect(payload['entries'][0]['fields'][0]).to include('field_name' => 'Reference', 'field_required' => false)
+
+      [{ field_name: 1 }, { field_name: 'x' * 256 }, { field_required: 'no' }].each do |bad|
+        expect { described_class.build_payload(method: 'collect', entries: entries.call(bad)) }
+          .to raise_error(Assinafy::ValidationError, /field_/)
+      end
+    end
+
     it 'validates the key and signature requirement before sending' do
       resource = described_class.new(connection)
       expect { resource.create('doc', signers: ['s'], idempotency_key: "first\nsecond") }
@@ -630,7 +686,7 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
     it 'requires the input used to price the chosen method before sending' do
       resource = described_class.new(connection, 'acc')
       expect { resource.estimate_cost('doc-1', { method: 'collect' }) }
-        .to raise_error(Assinafy::ValidationError, /entries/)
+        .to raise_error(Assinafy::ValidationError, /signer/)
       expect { resource.estimate_cost('doc-1', { method: 'virtual' }) }
         .to raise_error(Assinafy::ValidationError, /signer/)
       expect(a_request(:post, "#{base_url}/documents/doc-1/assignments/estimate-cost")).not_to have_been_made

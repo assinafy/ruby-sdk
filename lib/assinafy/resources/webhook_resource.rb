@@ -543,7 +543,7 @@ module Assinafy
       def validate_webhook_fields!(body)
         validate_webhook_url!(body[:url]) if body.key?(:url)
         Utils.require_email(body[:email]) if body.key?(:email)
-        require_string(body[:name], 'Webhook name') if body.key?(:name)
+        require_string(body[:name], 'Webhook name', max_length: 255) if body.key?(:name)
         %i[is_active signing_enabled].each { |key| require_boolean(body[key], key.to_s) if body.key?(key) }
         return unless body.key?(:events)
 
@@ -554,7 +554,7 @@ module Assinafy
       end
 
       def validate_webhook_url!(value)
-        url = require_string(value, 'Webhook URL')
+        url = require_string(value, 'Webhook URL', max_length: 255)
         uri = URI.parse(url)
         return if uri.is_a?(URI::HTTPS) && uri.host && !uri.host.empty?
 

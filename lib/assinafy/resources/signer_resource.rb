@@ -50,6 +50,9 @@ module Assinafy
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
+      # @param options [Hash] the same fields as keywords
+      # @option options [String] :idempotency_key sent as the Idempotency-Key header; reuse it after a lost
+      #   response to get the signer created by the first request instead of a second one
       # @see POST /accounts/{account_id}/signers
       # @example Create a signer
       #   signer = client.signers.create(full_name: 'Example Signer', email: 'signer@example.com')
@@ -69,14 +72,15 @@ module Assinafy
       #   #   "government_id"         => nil,
       #   #   "has_accepted_terms"    => false
       #   # }
-      def create(payload, account_id_override = nil)
-        body   = validate_create!(payload)
+      def create(payload = {}, account_id_override = nil, **options)
+        params, headers = creation_request(payload, options, 'Signer payload')
+        body   = validate_create!(params)
         acc_id = account_id(account_id_override)
 
         @logger.info('Creating signer')
 
         call('Failed to create signer') do
-          http_post("accounts/#{acc_id}/signers", body)
+          http_post("accounts/#{acc_id}/signers", body, headers: headers)
         end
       end
 
@@ -112,7 +116,8 @@ module Assinafy
 
       # List signers in the workspace, with pagination metadata.
       #
-      # @param params [Hash] query parameters (`search`, `page`, `per_page`)
+      # @param params [Hash] query parameters (`search`, `sort`, `page`, `per_page`); sort by `full_name` or
+      #   `updated_at`, with a leading `-` for descending order
       # @param account_id_override [String, nil]
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { ... } }`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -158,6 +163,10 @@ module Assinafy
       # @option payload [String, nil] :phone alias for `:whatsapp_phone_number`; the canonical key wins when both
       #   are given, even when it is nil
       # @option payload [String, nil] :government_id CPF (digits) or CNPJ (may be alphanumeric); normalized on save
+      # @option payload [Boolean, nil] :cancel_previous_links true stops the links already sent through a changed
+      #   email or number from opening the document without a code, and counts the new contact as the one
+      #   invited. A signer who has signed keeps their link. Nothing is sent: resend the notification to deliver the
+      #   new link. Not valid while clearing one
       # @param account_id_override [String, nil]
       # @return [Hash] updated signer object (envelope `data` unwrapped)
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -258,13 +267,14 @@ module Assinafy
 
       # Read the verified participant's role and transfer scope.
       # @param signer_access_code [String] participant credential
-      # @return [Hash] role (signer or approver) and handoff (nil when unavailable)
+      # @return [Hash] role (signer or approver) and handoff, a SignerReplacementPreview or nil when unavailable
       # @raise [ValidationError] on a missing or invalid code
       # @raise [ApiError, NetworkError] on API or transport failure
       # @see GET /signers/workflow
       # @example
       #   client.signers.workflow(signer_access_code: code) # GET with signer-access-code, no body
-      #   # => { 'role' => 'signer', 'handoff' => nil }
+      #   # => { 'role' => 'signer', 'handoff' => { 'documents' => [{ 'id' => 'doc', 'name' => 'contract.pdf' }],
+      #   #      'channels' => ['Email'], 'credits' => 0 } }
       def workflow(signer_access_code:)
         code = require_signer_access_code(signer_access_code)
         call('Failed to read participant workflow') do
@@ -275,14 +285,14 @@ module Assinafy
       # Record a verified approver's decision without signing. Use assignments.decline to reject.
       # @param signer_access_code [String] approver credential
       # @param scrolled_to_end [Boolean, nil] explicit declaration from the review screen
-      # @return [Object] unwrapped review result
+      # @return [Array] empty when the review is recorded
       # @raise [ValidationError] on an invalid code or declaration
       # @raise [ApiError, NetworkError] on request failure, including 409 if the review is no longer pending
       # @see POST /signers/approve
       # @example
       #   client.signers.approve(signer_access_code: code, scrolled_to_end: true)
       #   # POST body: { "scrolled_to_end": true }
-      #   # => recorded review (no published response schema)
+      #   # => []
       def approve(signer_access_code:, scrolled_to_end: nil)
         code = require_signer_access_code(signer_access_code)
         require_boolean(scrolled_to_end, 'scrolled_to_end') unless scrolled_to_end.nil?
@@ -299,7 +309,7 @@ module Assinafy
       # @param reason [String] up to 255 characters
       # @param email [String, nil] recipient address for Email
       # @param whatsapp_phone_number [String, nil] recipient number for Whatsapp
-      # @return [Object] unwrapped transfer result
+      # @return [Array] empty when the documents are transferred
       # @raise [ValidationError] on invalid code, IDs, name, contact details or reason
       # @raise [ApiError, NetworkError] on request failure, including 409 if pending documents changed
       # @see POST /signers/handoff
@@ -308,17 +318,17 @@ module Assinafy
       #     reason: 'New contact', email: 'alex@example.com')
       #   # POST body: { "document_ids": ["doc"], "full_name": "Alex Lee",
       #   #              "reason": "New contact", "email": "alex@example.com" }
-      #   # => transfer result (no published response schema)
+      #   # => []
       def handoff(signer_access_code:, document_ids:, full_name:, reason:, email: nil, whatsapp_phone_number: nil)
         code = require_signer_access_code(signer_access_code)
         if email.nil? && whatsapp_phone_number.nil?
           raise ValidationError.new('Handoff requires email or whatsapp_phone_number')
         end
 
-        Utils.require_email(email) unless email.nil?
+        Utils.require_email(email, max_length: 255) unless email.nil?
         require_string(whatsapp_phone_number, 'WhatsApp number') unless whatsapp_phone_number.nil?
         body = body_params(document_ids:          unique_ids!(document_ids, 'document_ids'),
-                           full_name:             require_string(full_name, 'Full name'),
+                           full_name:             require_string(full_name, 'Full name', max_length: 255),
                            reason:                require_string(reason, 'Reason', max_length: 255),
                            email:                 email,
                            whatsapp_phone_number: whatsapp_phone_number)
@@ -674,28 +684,38 @@ module Assinafy
       def signer_payload(payload, require_full_name:)
         p = signer_fields(require_payload(payload, 'Signer payload').transform_keys(&:to_s), require_full_name)
 
-        if (require_full_name || p.key?('full_name')) && !non_blank_string?(p['full_name'])
-          raise ValidationError.new('full_name must be a non-empty String')
-        end
+        require_string(p['full_name'], 'full_name', max_length: 255) if require_full_name || p.key?('full_name')
 
         Utils.require_email(p['email']) unless p['email'].nil? || (!require_full_name && p['email'] == '')
         %w[whatsapp_phone_number government_id].each do |key|
           raise ValidationError.new("#{key} must be a String") unless p[key].nil? || p[key].is_a?(String)
         end
 
+        if p['whatsapp_phone_number'].to_s.length > 255
+          raise ValidationError.new('whatsapp_phone_number must be at most 255 characters')
+        end
+
+        validate_link_cancellation!(p)
+
         nullable_body(p, require_full_name ? [] : %w[email whatsapp_phone_number government_id])
       end
 
+      def validate_link_cancellation!(fields)
+        cancel = fields['cancel_previous_links']
+        require_boolean(cancel, 'cancel_previous_links') unless cancel.nil?
+        return unless cancel && fields.slice('email', 'whatsapp_phone_number').values.any? { |v| v.to_s.strip.empty? }
+
+        raise ValidationError.new('cancel_previous_links requires a new contact, not a cleared one')
+      end
+
       def signer_fields(raw, create)
-        %w[full_name email whatsapp_phone_number government_id].each_with_object({}) do |key, fields|
+        keys = %w[full_name email whatsapp_phone_number government_id]
+        keys << 'cancel_previous_links' unless create
+        keys.each_with_object({}) do |key, fields|
           source = key
           source = SIGNER_KEY_ALIASES.fetch(key, key) if create ? raw[key].nil? : !raw.key?(key)
           fields[key] = raw[source] if raw.key?(source)
         end
-      end
-
-      def non_blank_string?(value)
-        value.is_a?(String) && !value.strip.empty?
       end
 
       def signature_type(type)

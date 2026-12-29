@@ -5,7 +5,7 @@
 [![CI](https://github.com/assinafy/ruby-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/assinafy/ruby-sdk/actions/workflows/ci.yml)
 [![Gem Version](https://img.shields.io/gem/v/assinafy.svg)](https://rubygems.org/gems/assinafy)
 
-SDK Ruby 3.2+ (prefira 4.0.10, 3.4.13 ou 3.3.14) para as operações de integração da [API Assinafy v1](https://api.assinafy.com.br/v1/docs).
+SDK Ruby 3.2+ (prefira 4.1.0, 4.0.10, 3.4.13 ou 3.3.14) para as operações de integração da [API Assinafy v1](https://api.assinafy.com.br/v1/docs).
 O SDK é para servidores: nunca coloque chave de API, segredo OAuth ou código de signatário em aplicativo móvel,
 navegador, log ou repositório. A referência completa, com payloads de cada operação, está em
 [docs/API_REFERENCE.md](docs/API_REFERENCE.md); o passo a passo e as chamadas de cada recurso estão em
@@ -119,6 +119,7 @@ assignment = client.assignments.create(document.fetch('id'), request, idempotenc
 Se perder a resposta, repita apenas `assignments.create` com o mesmo documento e a mesma chave.
 O servidor devolve a solicitação existente sem cobrar ou convidar novamente. Com OAuth, peça
 `documents:read` e `documents:write`. Em caso de `409 IdempotencyKeyInUse`, aguarde antes de repetir.
+Uploads e a criação de signatários, tags, campos, equipes e contas também aceitam `idempotency_key:`.
 
 `Client#upload_and_request_signatures` executa upload, signatários e assignment numa chamada e valida todo o
 pedido, incluindo os métodos de cada signatário, antes da rede. Templates configurados usam `client.documents.create_from_template`; aguarde o estado
@@ -144,6 +145,10 @@ antecipe com `scheduled_sends`. Também há `documents.signer_capacities`, `watc
 
 `reminder: 'daily'` ou `'weekly'` está disponível em planos pagos e agenda até cinco lembretes automáticos por signatário Email. O signatário pode
 interrompê-los com `signers.stop_reminders(signer_access_code:)`; lembretes manuais e o aviso de prazo continuam.
+
+Em planos pagos, `hide_signers: true` oculta os signatários uns dos outros em assignments, envelopes e templates,
+e `hide_signer_count: true` oculta também a quantidade. Não use com `DigitalCertificate`. Veja
+[signatários ocultos](docs/GUIDE.md#hidden-signers).
 
 ### Aprovação e troca de destinatário
 

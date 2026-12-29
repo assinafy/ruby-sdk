@@ -229,6 +229,19 @@ module Assinafy
         { 'Idempotency-Key' => key }
       end
 
+      # Merges braceless keywords into a creation payload and moves the retry key to its header.
+      # @return [Array(Hash, Hash)] the body fields and the request headers
+      def creation_request(payload, options, name = 'Payload')
+        if !require_payload(payload, name).empty? && options.keys.any? { |key| key != :idempotency_key }
+          raise ValidationError.new("#{name} fields and the workspace override cannot be mixed with keywords")
+        end
+
+        # Merging into a new Hash drops a payload's default value, which must never act as a key.
+        params  = {}.merge(payload, options)
+        headers = idempotency_headers(params.fetch(:idempotency_key, params['idempotency_key']))
+        [params.except(:idempotency_key, 'idempotency_key'), headers]
+      end
+
       def expansions(value, allowed)
         return nil if value.nil?
 

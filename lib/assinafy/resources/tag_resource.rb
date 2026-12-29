@@ -12,8 +12,8 @@ module Assinafy
     class TagResource < BaseResource
       # List tags in the workspace, ordered alphabetically by name.
       #
-      # @param params [Hash] search and comma-separated expand (in_use, documents_count, templates_count,
-      #   default_for_templates_count)
+      # @param params [Hash] search, sort, page, per_page and comma-separated expand (in_use,
+      #   documents_count, templates_count, default_for_templates_count)
       # @param account_id_override [String, nil]
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { ... } }`; `meta` is absent when the
       #   response carries no pagination headers
@@ -49,14 +49,16 @@ module Assinafy
 
       # Create a tag in the workspace.
       #
-      # Returns 409 Conflict if a tag with the same name (case-insensitive)
-      # already exists.
+      # Returns 409 Conflict if a tag with the same name already exists, ignoring case and accents.
       #
       # @param payload [Hash]
       # @option payload [String] :name  required tag display name
       # @option payload [String, nil] :color optional 6-digit hex color; a leading `#` is accepted and
       #   removed before sending
       # @param account_id_override [String, nil]
+      # @param options [Hash] the same fields as keywords
+      # @option options [String] :idempotency_key sent as the Idempotency-Key header; reuse it after a lost
+      #   response to get the tag created by the first request instead of a second one
       # @return [Hash] the created tag object
       # @raise [Assinafy::ValidationError] if `:name` is missing or blank
       # @see POST /accounts/{account_id}/tags
@@ -76,12 +78,13 @@ module Assinafy
       #   }
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ApiError] on an unsuccessful API response
-      def create(payload, account_id_override = nil)
+      def create(payload = {}, account_id_override = nil, **options)
+        params, headers = creation_request(payload, options, 'Tag payload')
         acc_id = account_id(account_id_override)
-        body   = tag_payload(payload, require_name: true)
+        body   = tag_payload(params, require_name: true)
 
         call('Failed to create tag') do
-          http_post("accounts/#{acc_id}/tags", body)
+          http_post("accounts/#{acc_id}/tags", body, headers: headers)
         end
       end
 
@@ -170,7 +173,7 @@ module Assinafy
         body = nullable_body(require_payload(payload, 'Tag payload'), %w[color])
 
         require_tag_name(body['name']) if require_name || body.key?('name')
-        unless body['color'].nil?
+        unless body['color'].nil? || (!require_name && body['color'] == '')
           color = require_string(body['color'], 'Tag color')
           raise ValidationError.new('Tag color must be a 6-digit hex color') unless color.match?(/\A#?[0-9a-f]{6}\z/i)
 

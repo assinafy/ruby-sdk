@@ -41,12 +41,13 @@ module Assinafy
 
       # Validate a contact address without exposing it in error metadata.
       # @param email [String]
+      # @param max_length [Integer] longest address the operation takes
       # @return [String] the unchanged address
       # @raise [ValidationError] on an invalid address
       # @example
       #   Assinafy::Utils.require_email('signer@example.com') # => 'signer@example.com'
-      def require_email(email)
-        return email if email.is_a?(String) && EMAIL_PATTERN.match?(email)
+      def require_email(email, max_length: 254)
+        return email if email.is_a?(String) && email.length <= max_length && EMAIL_PATTERN.match?(email)
 
         raise ValidationError.new('Invalid email address')
       end

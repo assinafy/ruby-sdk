@@ -336,11 +336,7 @@ module Assinafy
       #   # GET /signers/downloads/{token}/pades
       #   # => "%PDF-1.7..." # binary String
       def download_certified_copy(token, pades: false)
-        link_token = require_id(token, 'Download token')
-        unless link_token.match?(/\A[a-f0-9]{64}\z/)
-          raise ValidationError.new('Download token must contain 64 lowercase hexadecimal characters')
-        end
-
+        link_token = require_download_token(token)
         require_boolean(pades, 'pades')
         path = "signers/downloads/#{link_token}"
         path += '/pades' if pades
@@ -351,19 +347,19 @@ module Assinafy
       # Send a fresh certified-copy link using a known expired download token.
       # Uses the same contact and resend limits as {#send_certified_copy}.
       #
-      # @param token [String] download-link token
+      # @param token [String] 64 lowercase hexadecimal characters from the download link
       # @return [Hash] available, notification_method, nullable resends_left and masked sent_to
       # @raise [Assinafy::ValidationError] on an invalid token
       # @raise [Assinafy::ApiError] on an unknown link, unavailable copy or rate limit
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @see POST /signers/downloads/{token}/resend
       # @example Request a replacement link without workspace credentials (no body)
-      #   client.signer_documents.resend_certified_copy('download-token')
-      #   # POST /signers/downloads/download-token/resend
+      #   client.signer_documents.resend_certified_copy(token)
+      #   # POST /signers/downloads/{token}/resend
       #   # => { 'available' => true, 'notification_method' => 'Email',
       #   #      'resends_left' => nil, 'sent_to' => 's***@example.com' }
       def resend_certified_copy(token)
-        link_token = require_id(token, 'Download token')
+        link_token = require_download_token(token)
 
         call('Failed to resend certified copy') do
           http_post("signers/downloads/#{link_token}/resend", workspace_auth: false)
@@ -371,6 +367,13 @@ module Assinafy
       end
 
       private
+
+      def require_download_token(token)
+        value = require_string(token, 'Download token')
+        return value if value.match?(/\A[a-f0-9]{64}\z/)
+
+        raise ValidationError.new('Download token must contain 64 lowercase hexadecimal characters')
+      end
 
       def signer_query(params, explicit_code)
         query = document_filters(params)

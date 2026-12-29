@@ -23,6 +23,9 @@ module Assinafy
       # @option payload [Array<String>] :choices 2–20 distinct options for a choice field
       # @option payload [String, nil] :display menu (default) or radio
       # @param account_id_override [String, nil]
+      # @param options [Hash] the same fields as keywords
+      # @option options [String] :idempotency_key sent as the Idempotency-Key header; reuse it after a lost
+      #   response to get the field created by the first request instead of a second one
       # @return [Hash] the created field definition (envelope `data` unwrapped)
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
@@ -47,12 +50,13 @@ module Assinafy
       #   #   "is_read_only"   => false,
       #   #   "is_visible"     => true
       #   # }
-      def create(payload, account_id_override = nil)
+      def create(payload = {}, account_id_override = nil, **options)
+        params, headers = creation_request(payload, options)
         acc_id = account_id(account_id_override)
-        body   = field_payload(payload, creating: true)
+        body   = field_payload(params, creating: true)
 
         call('Failed to create field definition') do
-          http_post("accounts/#{acc_id}/fields", body)
+          http_post("accounts/#{acc_id}/fields", body, headers: headers)
         end
       end
 
@@ -312,9 +316,9 @@ module Assinafy
 
       def field_payload(payload, creating:)
         body = nullable_body(require_payload(payload), %w[regex display])
-        require_string(body['name'], 'Field name') if creating || body.key?('name')
+        require_string(body['name'], 'Field name', max_length: 255) if creating || body.key?('name')
         require_string(body['type'], 'Field type') if creating || body.key?('type')
-        require_string(body['regex'], 'Field regex') unless body['regex'].nil?
+        require_string(body['regex'], 'Field regex', max_length: 255) unless body['regex'].nil?
         %w[is_required is_active].each { |key| require_boolean(body[key], key) if body.key?(key) }
         validate_choice_field!(body, creating) if body.fetch('type', 'choice') == 'choice'
         body

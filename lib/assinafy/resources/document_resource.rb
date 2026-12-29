@@ -12,7 +12,8 @@ module Assinafy
       ARTIFACT_TYPES   = %w[original certificated certificate-page bundle pades].freeze
       UPLOAD_EXTENSIONS = %w[.pdf .doc .docx .odt].freeze
       WORKSPACE = Object.new.freeze
-      private_constant :UPLOAD_EXTENSIONS, :WORKSPACE
+      TEMPLATE_OPTIONS = %w[require_signature_image hide_signers hide_signer_count].freeze
+      private_constant :UPLOAD_EXTENSIONS, :WORKSPACE, :TEMPLATE_OPTIONS
 
       # Upload a PDF, or a Word or OpenDocument text file (`.doc`, `.docx`, `.odt`) that the API
       # converts to PDF, and create a document.
@@ -22,6 +23,8 @@ module Assinafy
       # @param options [Hash]
       # @option options [String] :account_id override the client default
       # @option options [String] :team_id restrict the upload to this team
+      # @option options [String] :idempotency_key sent as the Idempotency-Key header; reuse it after a lost
+      #   response to get the document created by the first request instead of a second one
       # @return [Hash] document object
       # @raise [Assinafy::ValidationError] on invalid input, an empty file or an unsupported format
       # @raise [Assinafy::ApiError]        on a non-2xx response
@@ -58,6 +61,10 @@ module Assinafy
       #   # Multipart parts: file=<binary application/pdf>, team_id=legal
       #   client.documents.upload(buffer: pdf_bytes, file_name: 'in_memory.pdf', team_id: 'legal')
       #   # => { 'id' => 'document-id', 'team_id' => 'legal', 'status' => 'uploaded', ... }
+      # @example Upload once even when the first response is lost
+      #   # Header: Idempotency-Key: upload-1
+      #   client.documents.upload('/tmp/customer_agreement.pdf', idempotency_key: 'upload-1')
+      #   # => { 'id' => 'document-id', ... } # the same document when repeated with this key
       # @example Upload a Word file; the document is stored as a PDF
       #   # Body: file=<binary application/vnd.openxmlformats-officedocument.wordprocessingml.document>
       #   client.documents.upload('/tmp/customer_agreement.docx')
@@ -67,8 +74,13 @@ module Assinafy
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       def upload(source, options = {})
         options = require_payload(options, 'Upload options').transform_keys(&:to_s)
-        inline_team = source.fetch(:team_id, source['team_id']) if source.is_a?(Hash)
-        team_id = options.fetch('team_id', inline_team)
+        if source.is_a?(Hash)
+          %w[idempotency_key team_id].each do |key|
+            options[key] = source.fetch(key.to_sym) { source.fetch(key, nil) } unless options.key?(key)
+          end
+        end
+        headers = idempotency_headers(options['idempotency_key'])
+        team_id = options['team_id']
         require_id(team_id, 'Team ID') unless team_id.nil?
         buffer, file_name = read_source(source, max_bytes: MAX_UPLOAD_BYTES)
         validate_document_source!(buffer, file_name, UPLOAD_EXTENSIONS)
@@ -80,7 +92,7 @@ module Assinafy
         payload = { file: file_part(buffer, file_name), team_id: team_id }.compact
 
         document = call('Document upload failed') do
-          http_post("accounts/#{acc_id}/documents", payload)
+          http_post("accounts/#{acc_id}/documents", payload, headers: headers)
         end
 
         document_id = uploaded_document_id(document)
@@ -621,7 +633,7 @@ module Assinafy
         call('Failed to cancel document') { http_put("documents/#{doc_id}/cancel") }
       end
 
-      # Move a document and, if applicable, its entire envelope.
+      # Move a document to a team. A document of an envelope answers 400: use `envelopes.set_team`.
       # @param document_id [String] document ID
       # @param team_id [String, nil] destination team, or nil for the whole workspace (owner only)
       # @return [Hash] updated document
@@ -642,14 +654,19 @@ module Assinafy
       # do not participate in signing steps.
       #
       # @param template_id          [String]
-      # @param signers_or_payload   [Array<Hash>, Hash] signer references (`role_id` + `id` or `email`)
-      #   or a full payload Hash. When a Hash is passed, `options` is merged into it.
+      # @param signers_or_payload   [Array<Hash>, Hash] signer references (`role_id` + `id`, or `email` and
+      #   `name`) or a full payload Hash. When a Hash is passed, `options` is merged into it. Several contacts
+      #   can sign in one role, with an entry each.
       # @param options              [Hash] additional body fields (`name`, `message`,
       #   `editor_fields`, `expires_at`, `max_total_credits`, ...)
       # @option options [Array<String>] :tags tag names to merge with the template defaults
       # @option options [String, Integer, nil] :expires_at ISO 8601 date/time or Unix seconds
       # @option options [String] :team_id file the generated document under this team
+      # @option options [Array<Hash>] :editor_fields `field_id` and `value` (text, a number or true) for
+      #   every field on the Editor role
       # @option options [Boolean] :require_signature_image require a signature image for virtual signing
+      # @option options [Boolean] :hide_signers keep the signers from seeing each other (paid plans)
+      # @option options [Boolean] :hide_signer_count also withhold how many signers there are
       # @option options [String] :idempotency_key sent as Idempotency-Key, never in the JSON body;
       #   also accepted in a full payload Hash, with options taking precedence
       # @param account_id_override  [String, nil]
@@ -696,7 +713,7 @@ module Assinafy
         acc_id  = account_id(account_id_override)
         options = require_payload(options, 'Template document options').transform_keys(&:to_s)
         body    = template_body(signers_or_payload, options, require_signer_id: true)
-        require_string(body['name'], 'Document name') if body.key?('name')
+        require_string(body['name'], 'Document name', max_length: 255) if body.key?('name')
         require_id(body['team_id'], 'Team ID') if body.key?('team_id')
         tag_names(body['tags'], allow_empty: true) if body.key?('tags')
         headers = idempotency_headers(body.delete('idempotency_key'))
@@ -712,8 +729,9 @@ module Assinafy
       #
       # @param template_id          [String]
       # @param signers_or_payload   [Array<Hash>, Hash] signers with required +role_id+ and
-      #   optional +verification_method+, +notification_methods+ and +sign_as+. A full payload may
-      #   include +require_signature_image+, which does not affect cost. Signer IDs are optional
+      #   optional +verification_method+, +notification_methods+, +sign_as+, +step+ and +embedded+. A full
+      #   payload may include +require_signature_image+, +hide_signers+ and +hide_signer_count+, which do not
+      #   affect cost. Signer IDs are optional
       # @param account_id_override  [String, nil]
       # @return [Hash] cost breakdown with current account balances
       #
@@ -746,9 +764,9 @@ module Assinafy
       def estimate_cost_from_template(template_id, signers_or_payload, account_id_override = nil)
         tmpl_id = require_id(template_id, 'Template ID')
         acc_id  = account_id(account_id_override)
-        body = template_body(signers_or_payload).slice('signers', 'require_signature_image')
+        body = template_body(signers_or_payload).slice('signers', *TEMPLATE_OPTIONS)
         body['signers'].map! do |signer|
-          signer.slice('role_id', 'verification_method', 'notification_methods', 'sign_as')
+          signer.slice('role_id', 'verification_method', 'notification_methods', 'sign_as', 'step', 'embedded')
         end
 
         call('Failed to estimate cost from template') do
@@ -759,7 +777,8 @@ module Assinafy
       # Verify a certificated document by its signature hash or its verification code.
       #
       # @param hash [String] the signature hash, or the document's verification code
-      # @return [Hash] verification result; `is_valid` is false when the hash is unknown
+      # @return [Hash] verification result; `is_valid` is false when the hash is unknown. `signer_count` and
+      #   `completed_count` are nil on a document sent with `hide_signer_count`
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
@@ -794,12 +813,10 @@ module Assinafy
         end
       end
 
-      # Fetch the unauthenticated, public-facing metadata of a document. The
-      # OpenAPI declares the full Document schema, while the deployed API
-      # returns the smaller payload shown below; the SDK passes either through.
+      # Fetch what anyone with the document's ID can see of it, without authentication.
       #
       # @param document_id [String]
-      # @return [Hash] a Document Hash, or the deployed API's minimal metadata Hash
+      # @return [Hash] PublicDocument; page_count is text
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
@@ -868,6 +885,8 @@ module Assinafy
       #
       # @param document_id [String]
       # @param account_id_override [String, nil]
+      # @param expand [String, Array<String>, nil] in_use, documents_count, templates_count and
+      #   default_for_templates_count
       # @return [Array<Hash>] the document's tag objects
       # @raise [Assinafy::ApiError] on an unsuccessful API response
       # @raise [Assinafy::NetworkError] on transport or TLS failure
@@ -887,12 +906,18 @@ module Assinafy
       #       'updated_at' => '2026-06-05T21:21:19Z'
       #     }
       #   ]
-      def list_tags(document_id, account_id_override = nil)
+      # @example Include how often each tag is used
+      #   # Request: GET /accounts/{account_id}/documents/{document_id}/tags?expand=documents_count
+      #   client.documents.list_tags('document-id', expand: 'documents_count')
+      #   # => [{ 'id' => 'tag-id', 'name' => 'customer-agreement', 'documents_count' => 3, ... }]
+      def list_tags(document_id, account_id_override = nil, expand: nil)
         acc_id = account_id(account_id_override)
         doc_id = require_id(document_id, 'Document ID')
 
+        expansion = expansions(expand, %w[in_use documents_count templates_count default_for_templates_count])
+
         call_array('Failed to list document tags') do
-          http_get("accounts/#{acc_id}/documents/#{doc_id}/tags")
+          http_get("accounts/#{acc_id}/documents/#{doc_id}/tags", { expand: expansion })
         end
       end
 
@@ -1162,7 +1187,7 @@ module Assinafy
         validate_template_signers!(body['signers'], require_signer_id)
         Utils.require_expiration(body['expires_at'])
         normalised = AssignmentResource.build_payload(
-          body.slice('signers', 'message', 'max_total_credits', 'require_signature_image'),
+          body.slice('signers', 'message', 'max_total_credits', *TEMPLATE_OPTIONS),
           allow_signers_without_id: true, validate_steps: false
         )
         body['signers'].zip(normalised['signers']).each { |signer, ref| signer.merge!(ref) }
@@ -1178,14 +1203,13 @@ module Assinafy
             require_id(signer['id'], 'Signer ID')
           elsif require_signer_id
             Utils.require_email(signer['email'])
-            require_string(signer['name'], 'Signer name') if signer.key?('name')
+            require_string(signer['name'], 'Signer name')
             require_string(signer['whatsapp_phone_number'], 'WhatsApp number') if signer.key?('whatsapp_phone_number')
           end
         end
-        %w[role_id id].each do |key|
-          values = signers.filter_map { |signer| signer[key] }
-          raise ValidationError.new("Template signers must have distinct #{key} values") unless values.uniq == values
-        end
+        # A signer may also be the copy receiver, and only the server knows which role is which.
+        bindings = signers.select { |signer| signer['id'] }.map { |signer| signer.values_at('role_id', 'id') }
+        raise ValidationError.new('A template role must have distinct signer IDs') unless bindings.uniq == bindings
       end
 
       def validate_editor_fields!(fields)
@@ -1194,7 +1218,10 @@ module Assinafy
         fields.each do |field|
           require_payload(field, 'Editor field')
           require_id(field['field_id'], 'Editor field ID')
-          require_string(field['value'], 'Editor field value')
+          value = field['value']
+          next if value == true || (value.is_a?(Numeric) && value.real? && value.finite?)
+
+          require_string(value, 'Editor field value')
         end
       end
 

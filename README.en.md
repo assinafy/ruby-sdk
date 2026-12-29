@@ -5,7 +5,7 @@
 [![CI](https://github.com/assinafy/ruby-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/assinafy/ruby-sdk/actions/workflows/ci.yml)
 [![Gem Version](https://img.shields.io/gem/v/assinafy.svg)](https://rubygems.org/gems/assinafy)
 
-Ruby 3.2+ SDK (prefer 4.0.10, 3.4.13 or 3.3.14) for the integration operations of the
+Ruby 3.2+ SDK (prefer 4.1.0, 4.0.10, 3.4.13 or 3.3.14) for the integration operations of the
 [Assinafy API v1](https://api.assinafy.com.br/v1/docs): OAuth 2.1, documents, envelopes, contracts, signers,
 assignments with every verification and notification method, embedded signing, scheduled sends, templates,
 tags, fields and signed webhooks.
@@ -149,7 +149,8 @@ assignment['signing_urls'] # => [{ 'signer_id' => '...', 'url' => 'https://app.a
 ```
 
 After a lost response, repeat only `assignments.create` with the same document and key. OAuth replay requires
-`documents:read` and `documents:write`. On `409 IdempotencyKeyInUse`, wait before reusing the key.
+`documents:read` and `documents:write`. On `409 IdempotencyKeyInUse`, wait before reusing the key. Uploads and the
+creation of signers, tags, fields, teams and accounts also accept `idempotency_key:`.
 
 `client.upload_and_request_signatures(source:, signers:, ...)` runs upload, signer creation and the assignment
 in one call; it validates the whole request, including each signer's methods, before uploading anything, and
@@ -194,7 +195,8 @@ one invitation and charge. Repeat the exact ID with two different explicit capac
 
 Set `require_signature_image: true` on an assignment, envelope, scheduled send, template document or the upload
 helper to require a stored signature for virtual signing. See [signature images](docs/GUIDE.md#signature-images)
-for `400 SignatureMissing` and the certificate exception.
+for `400 SignatureMissing` and the certificate exception. On paid plans the same calls accept `hide_signers` and
+`hide_signer_count` to [hide signers from each other](docs/GUIDE.md#hidden-signers).
 
 Set `require_scroll_to_end: true` when creating or scheduling an assignment to require
 [scroll confirmation](docs/GUIDE.md#scroll-confirmation). Read it with `assignments.signer_document`
@@ -260,8 +262,6 @@ session['url'] # load in an iframe; confirm the outcome through webhooks or a do
 
 ### Webhooks
 
-Register once and store the returned secret securely.
-
 ```ruby
 endpoint = client.webhooks.create_endpoint(
   url: 'https://app.example.com/webhooks/assinafy', email: 'ops@example.com',
@@ -270,7 +270,7 @@ endpoint = client.webhooks.create_endpoint(
 secret = endpoint.fetch('secret')
 ```
 
-For each delivery, load the stored secret and verify the raw bytes before parsing the event.
+Store the secret securely. For each delivery, verify the raw bytes before parsing the event.
 
 ```ruby
 def verified_event(request, secret)
@@ -281,10 +281,9 @@ def verified_event(request, secret)
 end
 ```
 
-Reject a nil result and deduplicate verified deliveries by `webhook-id`.
-Verification follows Standard Webhooks with a 300-second tolerance. `rotate_endpoint_secret(id, keep_previous:
-true)` keeps both secrets signing for 24 hours. OAuth apps cannot read a secret but can rotate it with
-`webhooks:write`.
+Reject a nil result and deduplicate verified deliveries by `webhook-id`. Verification follows Standard Webhooks with
+a 300-second tolerance. `rotate_endpoint_secret(id, keep_previous: true)` keeps both secrets signing for 24 hours.
+OAuth apps cannot read a secret but can rotate it with `webhooks:write`.
 
 ### Progress, artifacts, contracts and cleanup
 
@@ -323,8 +322,8 @@ Methods return the unwrapped `data` of the `{ status, message, data }` envelope.
 | `Assinafy::NetworkError` | connection, timeout or TLS failure |
 
 Branch on `error_code` (for example `PlanRestricted`, `InsufficientScope`, `ContractChanged`,
-`CreditCeilingExceeded`, `FreePlanEmailLimit`), not on the localized message. The SDK never retries; on `429` wait `retry_after`
-seconds.
+`CreditCeilingExceeded`, `FreePlanEmailLimit`), not on the localized message. The SDK never retries; on `429` wait
+`retry_after` seconds, except for `FreePlanEmailLimitExceeded`: send to fewer signers.
 
 ## Resources
 
