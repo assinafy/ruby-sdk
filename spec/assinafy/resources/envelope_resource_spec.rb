@@ -106,7 +106,9 @@ RSpec.describe Assinafy::Resources::EnvelopeResource do
       expect { resource.list(status: 'bad') }.to raise_error(Assinafy::ValidationError)
       expect { resource.list(search: false) }.to raise_error(Assinafy::ValidationError)
       expect { resource.update('env', {}) }.to raise_error(Assinafy::ValidationError)
-      expect { resource.update('env', message: false) }.to raise_error(Assinafy::ValidationError)
+      [false, 'x' * 65_536, 'é' * 32_768].each do |message|
+        expect { resource.update('env', message: message) }.to raise_error(Assinafy::ValidationError)
+      end
       expect { resource.update('env', document_ids: %w[doc doc]) }.to raise_error(Assinafy::ValidationError)
       expect { resource.create(payload, idempotency_key: "key\r\nInjected: value") }
         .to raise_error(Assinafy::ValidationError)

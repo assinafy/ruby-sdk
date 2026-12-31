@@ -108,9 +108,7 @@ module Assinafy
         return {} if hash.nil?
         raise ValidationError.new('Parameters must be a Hash') unless hash.is_a?(Hash)
 
-        hash.each_with_object({}) do |(key, value), result|
-          result[key] = value unless value.nil?
-        end
+        hash.compact
       end
 
       # Build a query-string Hash, translating the Ruby-friendly snake_case
@@ -121,6 +119,7 @@ module Assinafy
       # @return [Hash{String=>Object}]
       def query_params(hash)
         normalize_keys(clean_params(hash), QUERY_KEY_MAP)
+          .transform_values { |value| value.is_a?(Array) ? value.join(',') : value }
       end
 
       # Build a body Hash, translating documented hyphenated body keys

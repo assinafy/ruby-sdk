@@ -2,6 +2,20 @@
 
 All notable changes to the `assinafy` Ruby gem are documented here.
 
+## [2.12.2] - 2026-12-31
+
+### Fixed
+
+- Send Array query values as comma-separated text, so `tags.list` and `templates.list` accept Arrays for `expand`,
+  `status` and `tags`.
+- Reject more than 1,000 tag names, messages over 65,535 bytes, workspace identity fields that are too long and embed
+  parent origins over 255 characters before sending.
+
+### Changed
+
+- Document request locations in webhook events, role and hourly limits for embed sessions, reminders after a failed
+  identity check, and connection limits for new OAuth applications.
+
 ## [2.12.1] - 2026-12-29
 
 ### Changed

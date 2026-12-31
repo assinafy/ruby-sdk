@@ -659,7 +659,7 @@ module Assinafy
       #   can sign in one role, with an entry each.
       # @param options              [Hash] additional body fields (`name`, `message`,
       #   `editor_fields`, `expires_at`, `max_total_credits`, ...)
-      # @option options [Array<String>] :tags tag names to merge with the template defaults
+      # @option options [Array<String>] :tags up to 1000 tag names to merge with the template defaults
       # @option options [String, Integer, nil] :expires_at ISO 8601 date/time or Unix seconds
       # @option options [String] :team_id file the generated document under this team
       # @option options [Array<Hash>] :editor_fields `field_id` and `value` (text, a number or true) for
@@ -961,7 +961,7 @@ module Assinafy
       # Attach additional tags to a document without removing existing tags.
       #
       # @param document_id [String]
-      # @param tags [Array<String>] tag names, sent as given. Unknown names can create new tags.
+      # @param tags [Array<String>] up to 1000 tag names, sent as given. Unknown names can create new tags.
       # @param account_id_override [String, nil]
       # @return [Array<Hash>] the document's full tag set after the append
       # @raise [Assinafy::ApiError] on an unsuccessful API response
@@ -1233,6 +1233,8 @@ module Assinafy
         if tags.empty? && !allow_empty
           raise ValidationError.new('Tags must be a non-empty Array')
         end
+
+        raise ValidationError.new('A request takes at most 1000 tags') if tags.length > 1000
 
         tags.each { |tag| require_tag_name(tag) }
       end

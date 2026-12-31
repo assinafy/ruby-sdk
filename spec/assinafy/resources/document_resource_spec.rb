@@ -443,6 +443,15 @@ RSpec.describe Assinafy::Resources::DocumentResource do
         .to raise_error(Assinafy::ValidationError)
     end
 
+    it 'rejects more names than one request takes' do
+      tags = Array.new(1001) { |index| "tag-#{index}" }
+
+      expect { resource.replace_tags('doc-1', tags) }.to raise_error(Assinafy::ValidationError, /1000/)
+      expect { resource.append_tags('doc-1', tags) }.to raise_error(Assinafy::ValidationError, /1000/)
+      expect { resource.create_from_template('tmpl', [{ role_id: 'role', id: 'signer' }], tags: tags) }
+        .to raise_error(Assinafy::ValidationError, /1000/)
+    end
+
     it 'rejects empty tag names' do
       expect { resource.append_tags('doc-1', ['']) }.to raise_error(Assinafy::ValidationError)
     end

@@ -8,6 +8,12 @@ module Assinafy
     # See https://api.assinafy.com.br/v1/docs for the Account Object and its
     # related endpoints.
     class AccountResource < BaseResource
+      IDENTITY_LIMITS = { 'name' => 255, 'taxpayer_id' => nil, 'phone_number' => 32, 'email' => nil,
+                          'municipal_inscription' => 64, 'state_inscription' => 64, 'company' => 255 }.freeze
+      ADDRESS_LIMITS  = { 'line1' => 255, 'line2' => 255, 'house_number' => 32, 'neighborhood' => 128,
+                          'city' => 128, 'state' => 2, 'postal_code' => 16 }.freeze
+      private_constant :IDENTITY_LIMITS, :ADDRESS_LIMITS
+
       # List the accounts (workspaces) the authenticated user can access.
       # An OAuth application receives only the selected workspace, with no additional scope required.
       #
@@ -565,7 +571,7 @@ module Assinafy
 
       # The first save requires name, taxpayer_id, phone_number, email and an address with line1,
       # house_number, neighborhood and postal_code. Later writes accept partial changes.
-      # @param payload [Hash] identity fields to set
+      # @param payload [Hash] identity fields to set; `address['state']` is the two-letter code
       # @param account_id_override [String, nil] workspace ID
       # @return [Hash] saved identity
       # @raise [ValidationError] for invalid fields or account ID
@@ -576,12 +582,10 @@ module Assinafy
       #   # => { 'id' => 'identity', 'name' => 'Example', 'email' => 'owner@example.com' }
       def update_identity(payload, account_id_override = nil)
         body = require_payload(payload).transform_keys(&:to_s)
-        fields = %w[name taxpayer_id phone_number email municipal_inscription state_inscription company address]
-        reject_unknown_keys!(body, fields, 'identity fields')
+        reject_unknown_keys!(body, IDENTITY_LIMITS.keys + %w[address], 'identity fields')
         raise ValidationError.new('Provide at least one identity field') if body.empty?
 
-        body.except('address').each { |key, value| require_string(value, key) }
-        require_string(body['name'], 'name', max_length: 255) if body.key?('name')
+        body.except('address').each { |key, value| require_string(value, key, max_length: IDENTITY_LIMITS[key]) }
         Utils.require_email(body['email']) if body.key?('email')
         validate_address!(body['address']) if body.key?('address')
         path = "accounts/#{account_id(account_id_override)}/customer"
@@ -641,12 +645,11 @@ module Assinafy
       end
 
       def validate_address!(address)
-        fields = %w[line1 line2 house_number neighborhood city state postal_code]
         values = require_payload(address, 'address').transform_keys(&:to_s)
-        reject_unknown_keys!(values, fields, 'address fields')
+        reject_unknown_keys!(values, ADDRESS_LIMITS.keys, 'address fields')
         raise ValidationError.new('Provide at least one address field') if values.empty?
 
-        values.each { |key, value| require_string(value, key) }
+        values.each { |key, value| require_string(value, key, max_length: ADDRESS_LIMITS[key]) }
       end
 
       def validate_notification_policy!(body)

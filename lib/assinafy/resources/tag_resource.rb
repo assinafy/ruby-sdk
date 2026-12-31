@@ -12,8 +12,8 @@ module Assinafy
     class TagResource < BaseResource
       # List tags in the workspace, ordered alphabetically by name.
       #
-      # @param params [Hash] search, sort, page, per_page and comma-separated expand (in_use,
-      #   documents_count, templates_count, default_for_templates_count)
+      # @param params [Hash] search, sort, page, per_page and expand, an Array or comma-separated String of
+      #   in_use, documents_count, templates_count and default_for_templates_count
       # @param account_id_override [String, nil]
       # @return [Hash{Symbol=>Array,Hash}] `{ data: [...], meta: { ... } }`; `meta` is absent when the
       #   response carries no pagination headers

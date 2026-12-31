@@ -17,7 +17,8 @@ module Assinafy
       # @param payload [Hash]
       # @option payload [String]  :type        required — e.g. `text`, `cpf`, `email` — see {#types}
       # @option payload [String]  :name        required — display label
-      # @option payload [String, nil] :regex   optional validation regex (text fields); nil is sent as null
+      # @option payload [String, nil] :regex   optional pattern checked on `text`, `personName` and
+      #   `companyName` values; it must compile whatever the type. nil is sent as null
       # @option payload [Boolean] :is_required default `true`
       # @option payload [Boolean] :is_active default `true`
       # @option payload [Array<String>] :choices 2–20 distinct options for a choice field
@@ -144,7 +145,8 @@ module Assinafy
       # @option payload [Boolean] :is_required a required checkbox must be checked
       # @option payload [Array<String>] :choices replacement options for future assignments
       # @option payload [String, nil] :display radio or menu, nil resets to menu
-      # @option payload [String, nil] :regex validation regex (text fields); nil clears it
+      # @option payload [String, nil] :regex pattern checked on `text`, `personName` and `companyName` values;
+      #   nil clears it
       # @option payload [Boolean] :is_active enable/disable the field
       # @param account_id_override [String, nil]
       # @return [Hash] the updated field definition (envelope `data` unwrapped)

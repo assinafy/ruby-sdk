@@ -72,6 +72,11 @@ RSpec.describe Assinafy::Utils do
                                             'include_inactive'   => true
                                           )
     end
+
+    it 'joins Array values with commas, the only list encoding the API reads' do
+      expect(described_class.query_params(expand: %w[in_use documents_count], status: [], page: 1))
+        .to eq('expand' => 'in_use,documents_count', 'status' => '', 'page' => 1)
+    end
   end
 
   describe '.body_params' do

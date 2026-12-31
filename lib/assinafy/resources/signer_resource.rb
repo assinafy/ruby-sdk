@@ -500,7 +500,8 @@ module Assinafy
       # @param verification_code  [String]
       # @param signer_access_code [String]
       # @return [Array, nil] empty Array; nil for older no-data responses
-      # @raise [Assinafy::ApiError] on an unsuccessful API response
+      # @raise [Assinafy::ApiError] on an unsuccessful API response, including 409 when the signer was
+      #   replaced or their contact changed and the code no longer counts
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @raise [Assinafy::ValidationError] on invalid required input
       # @see POST /verify

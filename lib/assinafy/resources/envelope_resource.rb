@@ -138,7 +138,7 @@ module Assinafy
         body = require_payload(payload).transform_keys(&:to_s)
         require_keys!(body, %w[name message document_ids])
         validate_name!(body['name']) if body.key?('name')
-        validate_message!(body['message'])
+        require_message(body['message'])
         unique_ids!(body['document_ids'], 'document_ids') if body.key?('document_ids')
         path = envelope_path(envelope_id, account_id_override)
         call('Failed to update envelope') { http_patch(path, body) }
@@ -211,7 +211,8 @@ module Assinafy
       # @param account_id_override [String, nil]
       # @return [Hash] is_sent, envelope_id, signer_id; paid notifications are charged
       # @raise [ValidationError] on invalid IDs
-      # @raise [ApiError, NetworkError] on API or transport failure
+      # @raise [ApiError, NetworkError] on API or transport failure, including 400 for a signer whose identity
+      #   check was declined or abandoned
       # @see PUT /accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend
       # @example
       #   client.envelopes.resend_notification('envelope-id', 'signer-id')
@@ -312,10 +313,6 @@ module Assinafy
         raise ValidationError.new('Name cannot contain <') if name.include?('<')
       end
 
-      def validate_message!(message)
-        raise ValidationError.new('message must be a String or nil') unless message.nil? || message.is_a?(String)
-      end
-
       def create_payload(payload)
         body = body_params(require_payload(payload))
         require_keys!(body, %w[name message reminder max_total_credits signers documents allow_handoff
@@ -324,7 +321,7 @@ module Assinafy
           require_boolean(body[key], key) if body.key?(key)
         end
         validate_name!(body['name'])
-        validate_message!(body['message'])
+        require_message(body['message'])
         require_one_of(body['reminder'], AssignmentResource::REMINDERS, 'reminder') if body.key?('reminder')
         Utils.require_credit_ceiling(body['max_total_credits'])
         body['signers'] = bounded_items(body['signers'], 'signers').map { |signer| envelope_signer(signer) }

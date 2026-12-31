@@ -290,7 +290,8 @@ RSpec.describe Assinafy::Resources::AccountResource do
 
     it 'rejects malformed or unknown fields' do
       [{}, { email: 'invalid' }, { name: 1 }, { address: [] }, { address: { extra: 'x' } },
-       { address: { line1: false } }, { extra: 'x' }].each do |body|
+       { address: { line1: false } }, { extra: 'x' }, { phone_number: '1' * 33 }, { company: 'a' * 256 },
+       { address: { state: 'SPO' } }].each do |body|
         expect { resource.update_identity(body) }.to raise_error(Assinafy::ValidationError)
       end
     end

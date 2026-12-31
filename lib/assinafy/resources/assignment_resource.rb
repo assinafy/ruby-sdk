@@ -237,15 +237,9 @@ module Assinafy
           require_array(entries, 'Collect entries') if method == 'collect' && !unplaced
         end
 
-        def validate_message!(message)
-          return if message.nil? || (message.is_a?(String) && message.length <= 65_535)
-
-          raise ValidationError.new('message must be a String of at most 65535 characters')
-        end
-
         # Reject malformed optional fields before callers upload a document or create signers.
         def validate_optional_fields!(payload)
-          validate_message!(payload[:message])
+          require_message(payload[:message])
           BOOLEAN_FIELDS.each { |key| require_boolean(payload[key], key) if payload.key?(key) }
           Utils.require_expiration(payload[:expires_at])
           Utils.require_credit_ceiling(payload[:max_total_credits])
@@ -626,7 +620,7 @@ module Assinafy
       # `expires_at` body field is required by the API and accepts an explicit
       # `nil` (serialized as JSON `null`) to mean "no expiration". The value is
       # therefore sent verbatim rather than through {Utils.body_params}, which
-      # would drop the nil.
+      # would drop the nil. Sending the expiration the assignment already has notifies nobody.
       #
       # @param document_id   [String]
       # @param assignment_id [String]
@@ -663,7 +657,8 @@ module Assinafy
       end
 
       # Resend the assignment notification (email/WhatsApp) to a signer.
-      # May charge credits — use {#estimate_resend_cost} to preview.
+      # May charge credits — use {#estimate_resend_cost} to preview. A signer whose identity check was
+      # declined or abandoned cannot be reminded and needs a new assignment.
       #
       # @param document_id   [String]
       # @param assignment_id [String]
@@ -797,13 +792,16 @@ module Assinafy
       end
 
       # Create a single-use iframe URL for a signer marked embedded. Open it within five minutes.
+      # The API key must belong to an owner or organizer of the workspace. Each signer of an assignment
+      # can have 30 sessions per hour.
       #
       # @param document_id [String]
       # @param assignment_id [String]
       # @param signer_id [String]
       # @return [Hash] url and expires_at
       # @raise [Assinafy::ValidationError] on invalid IDs
-      # @raise [Assinafy::ApiError] on a plan restriction, unavailable document or exhausted session limit
+      # @raise [Assinafy::ApiError] on a plan or role restriction, an unavailable document, or a 429 whose
+      #   {ApiError#retry_after} gives the wait
       # @raise [Assinafy::NetworkError] on transport or TLS failure
       # @see POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions
       # @example Create a session with workspace credentials (no request body)
@@ -820,7 +818,8 @@ module Assinafy
       # The token is spent even on 409; never retry this operation automatically.
       #
       # @param token [String] 64-character session token
-      # @param parent_origin [String, nil] origin of the page hosting the iframe
+      # @param parent_origin [String, nil] origin of the page hosting the iframe, at most 255 characters. It is
+      #   recorded as reported and does not prove where the frame was hosted.
       # @return [Hash] signer_access_code, signer_id, document_id, verification_method and embed_origins
       # @raise [Assinafy::ValidationError] on an invalid token or parent origin
       # @raise [Assinafy::ApiError] on an unavailable document or expired/used token
@@ -836,7 +835,7 @@ module Assinafy
         session_token = require_id(token, 'Embed session token')
         raise ValidationError.new('Embed session token must contain 64 characters') unless session_token.length == 64
 
-        require_string(parent_origin, 'Parent origin') unless parent_origin.nil?
+        require_string(parent_origin, 'Parent origin', max_length: 255) unless parent_origin.nil?
 
         call('Failed to exchange embed session') do
           http_post("embed/sessions/#{session_token}/exchange", body_params(parent_origin: parent_origin),

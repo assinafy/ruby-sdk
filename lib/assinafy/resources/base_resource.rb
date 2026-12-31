@@ -75,7 +75,6 @@ module Assinafy
           next unless values.is_a?(Array)
 
           values.each { |value| require_string(value, key) }
-          query[key] = values.join(',')
         end
         query
       end

@@ -15,6 +15,16 @@ RSpec.describe Assinafy::Resources::TagResource do
 
       expect(result[:data].first['id']).to eq('tag-1')
     end
+
+    it 'sends an expand Array as one comma-separated value' do
+      request = stub_request(:get, "#{base_url}/accounts/acc/tags")
+                .with(query: { 'expand' => 'in_use,documents_count' })
+                .to_return(api_envelope([]))
+
+      resource.list(expand: %w[in_use documents_count])
+
+      expect(request).to have_been_requested
+    end
   end
 
   describe '#create' do

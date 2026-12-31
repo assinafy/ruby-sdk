@@ -1096,6 +1096,8 @@ RSpec.describe Assinafy::Resources::AssignmentResource do
         .to include('signer_access_code' => 'code')
       expect(a_request(:post, path)).to have_been_made.once
       expect { resource.exchange_embed_session('short') }.to raise_error(Assinafy::ValidationError)
+      expect { resource.exchange_embed_session('a' * 64, parent_origin: "https://#{'a' * 248}") }
+        .to raise_error(Assinafy::ValidationError)
     end
 
     it 'never retries a refused single-use exchange' do

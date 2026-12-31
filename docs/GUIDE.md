@@ -153,6 +153,10 @@ user_client = Assinafy::Client.new(token: connection.access_token, account_id: c
 
 A refresh token exists only when `offline_access` was requested *and* consented.
 
+The authorize and token endpoints share 50 requests per minute per IP. A new application is unverified: the approval
+screen says so and it can hold at most 25 active connections, one per user and workspace. Ask Assinafy to verify the
+application before launching it beyond a pilot.
+
 **5. Revoke on disconnect.** Revoke the refresh token in storage **now** — the latest one — then delete the stored
 tokens:
 
@@ -597,7 +601,7 @@ session = signing.signers.start_identity_verification(consent: true, signer_acce
 Open the capture URL unchanged, including its `#t=` fragment. It is a bearer link: keep it out of logs and browser
 storage. For an existing Pending session, use the URL from `identity_verification`. `can_start` is true only
 before any session or after Expired; restarting an Expired session costs nothing extra. Declined or Abandoned
-requires a new document and assignment.
+requires a new document and assignment, and that signer can no longer be reminded.
 
 InReview lets the signer view, confirm data and sign while account review holds certification. After all signers
 sign, the document can be `pending_identity_review`. The account reviewer uses an API key:
@@ -667,7 +671,8 @@ timeouts, `408`, `429` and `5xx` get up to six attempts about ten minutes apart;
 After ten failed deliveries in a row the endpoint pauses. Probes follow after 3, 15 and 60 minutes, then every
 six hours; while the endpoint is active, success releases queued events oldest first. Updating its URL or setting `is_active: true` also lifts
 the pause. `retry_dispatch` sends now; `test_endpoint` sends a separate `webhook_test` without changing the pause.
-Delivery history is retained for seven days and captures the first 2000 response-body characters.
+An event still being retried when a pause began is not sent once it is more than seven days old.
+Delivery history is retained for seven days and captures up to 2,000 bytes of the response body.
 
 **Verifying signatures.** Signatures follow [Standard Webhooks](https://www.standardwebhooks.com): space-separated
 `v1,<base64 HMAC-SHA256>` entries over `"{webhook-id}.{webhook-timestamp}.{raw body}"`, keyed with the
@@ -1002,7 +1007,8 @@ client.documents.fully_signed?('document-id')
 client.documents.signing_progress('document-id')   # => { signed: 1, total: 2, pending: 1, percentage: 50.0 }
 ```
 
-An Array `tags` filter is sent as comma-separated tag IDs. Use tag names for `replace_tags` and `append_tags`.
+An Array `tags` filter is sent as comma-separated tag IDs. Use tag names for `replace_tags` and `append_tags`,
+up to 1,000 per request.
 The API can create a new tag for an unknown name. Use the returned ID to detach a tag.
 
 Activities default to twenty per page. `activities` preserves the Array return; `activities_page` exposes the
@@ -1106,7 +1112,7 @@ on the Free plan. A signer stops them with `signers.stop_reminders`; manual remi
 
 ### Embedded signing
 
-Requires the account's Embed feature and an API key; third-party OAuth cannot create sessions.
+Requires the account's Embed feature and the API key of an owner or organizer; third-party OAuth cannot create sessions.
 Register exact allowed origins, then mark the signer `embedded: true` with Email or Whatsapp verification:
 
 ```ruby
@@ -1127,7 +1133,7 @@ client.accounts.delete_embed_origin(origin.fetch('id')) # nil; removes that embe
 
 Origins have no path, query, fragment or wildcard; HTTPS is required except HTTP localhost/127.0.0.1.
 At most ten origins are allowed. Mint a fresh single-use URL for each frame display; it expires after five
-minutes. `signing_urls` contains `url: nil, embedded: true` for embedded signers; invitations still deliver their
+minutes. Each signer of an assignment can have 30 sessions per hour; on `429`, wait `ApiError#retry_after`. `signing_urls` contains `url: nil, embedded: true` for embedded signers; invitations still deliver their
 code. Follow the live [Embedded Signing Guide](https://api.assinafy.com.br/v1/docs) for the `assinafy:hello`
 handshake and validate both `postMessage` origin and iframe window. Confirm completion through a webhook or
 document read; frame events alone do not authorize application actions.
@@ -1303,7 +1309,7 @@ includes the envelope's remaining documents.
 ### Templates
 
 ```ruby
-client.templates.list(search: 'contract', status: 'Ready', tags: 'tag-a,tag-b', sort: '-updated_at', per_page: 25)
+client.templates.list(search: 'contract', status: 'Ready', tags: %w[tag-a tag-b], sort: '-updated_at', per_page: 25)
 client.templates.list(expand: 'default_document_tags') # tags each new document gets
 client.templates.get('template-id')
 client.templates.create({ file_path: './contract.pdf' })   # multipart upload, up to 25 MB
@@ -1321,7 +1327,7 @@ needs at least one entry per `Signer` role, using a distinct existing signer ID 
 ### Tags
 
 ```ruby
-client.tags.list(search: 'contract', expand: 'in_use,documents_count,templates_count,default_for_templates_count')
+client.tags.list(search: 'contract', expand: %w[in_use documents_count templates_count default_for_templates_count])
 client.tags.create(name: 'Contracts', color: 'ff8800')  # a leading # is stripped before sending
 client.tags.update('tag-id', name: 'Sales Contracts', color: nil)  # nil clears the color
 client.tags.delete('tag-id')              # 409 TagInUse while a document or template has it

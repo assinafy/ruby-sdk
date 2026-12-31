@@ -55,6 +55,13 @@ module Assinafy
       name
     end
 
+    # The API limits the stored size in bytes, and some characters take more bytes stored than in UTF-8.
+    def require_message(value)
+      return value if value.nil? || (value.is_a?(String) && value.bytesize <= 65_535)
+
+      raise ValidationError.new('message must be a String of at most 65535 bytes')
+    end
+
     def require_boolean(value, name)
       return value if [true, false].include?(value)
 

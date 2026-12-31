@@ -1,7 +1,7 @@
 # Assinafy Ruby SDK API Reference
 
-> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-29 from
-> `https://api.assinafy.com.br/v1/docs/openapi.json` (134 paths, 175 operations, 77 schemas).
+> Contract source: Assinafy API v1 OpenAPI 3.1.0, retrieved 2026-12-31 from
+> `https://api.assinafy.com.br/v1/docs/openapi.json` (134 paths, 175 operations, 78 schemas).
 > `scripts/check_api_contract.rb` validates contract compatibility weekly. The four Authentication operations
 > (login and password management) are intentionally not wrapped: integrations
 > authenticate with an API key or an OAuth client created in the Assinafy app.
@@ -91,8 +91,8 @@ A signer access code always travels separately from workspace credentials.
 | GET | `/v1/accounts/{accountId}/document-retention/hidden` | `AccountResource#hidden_documents` | `X-Api-Key` | path `accountId*`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 100) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`HiddenDocument`](#hiddendocument)> } |
 | PUT | `/v1/accounts/{accountId}/document-retention/hidden/{documentId}/restore` | `AccountResource#restore_hidden_document` | `X-Api-Key` | path `accountId*`: string<br>path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentRetention`](#documentretention) } |
 | GET | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#list_tags` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>path `documentId*`: string<br>query `expand`: Array<string (`"in_use"`, `"documents_count"`, `"templates_count"`, `"default_for_templates_count"`)> | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
-| PUT | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#replace_tags` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | required; `application/json` object { `tags`: Array<string> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
-| POST | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#append_tags` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | required; `application/json` object { `tags`: Array<string> } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
+| PUT | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#replace_tags` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | required; `application/json` object { `tags`: Array<string> (max items: 1000) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
+| POST | `/v1/accounts/{accountId}/documents/{documentId}/tags` | `DocumentResource#append_tags` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string | required; `application/json` object { `tags`: Array<string> (max items: 1000) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Tag`](#tag)> } |
 | DELETE | `/v1/accounts/{accountId}/documents/{documentId}/tags/{tagId}` | `DocumentResource#detach_tag` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>path `documentId*`: string<br>path `tagId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: object { `detached`: boolean } } |
 | GET | `/v1/documents/{documentId}/watchers` | `DocumentResource#watchers` | `X-Api-Key` | path `documentId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Signer`](#signer)> } |
 | PUT | `/v1/documents/{documentId}/watchers` | `DocumentResource#set_watchers` | `X-Api-Key` | path `documentId*`: string | required; `application/json` object { `watcher_ids*`: Array<string (min length: 1)> (max items: 10) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Signer`](#signer)> } |
@@ -101,7 +101,7 @@ A signer access code always travels separately from workspace credentials.
 | PUT | `/v1/accounts/{accountId}/embed-origins/{originId}` | `AccountResource#update_embed_origin` | `X-Api-Key` | path `accountId*`: string<br>path `originId*`: string | required; `application/json` object { `origin*`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`EmbedOrigin`](#embedorigin) } |
 | DELETE | `/v1/accounts/{accountId}/embed-origins/{originId}` | `AccountResource#delete_embed_origin` | `X-Api-Key` | path `accountId*`: string<br>path `originId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<any> (max items: 0) } |
 | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions` | `AssignmentResource#create_embed_session` | `X-Api-Key` | path `documentId*`: string<br>path `assignmentId*`: string<br>path `signerId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`EmbedSession`](#embedsession) } |
-| POST | `/v1/embed/sessions/{token}/exchange` | `AssignmentResource#exchange_embed_session` | Session token | path `token*`: string | optional; `application/json` object { `parent_origin`: string } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`EmbedSessionExchange`](#embedsessionexchange) } |
+| POST | `/v1/embed/sessions/{token}/exchange` | `AssignmentResource#exchange_embed_session` | Session token | path `token*`: string | optional; `application/json` object { `parent_origin`: string (max length: 255) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`EmbedSessionExchange`](#embedsessionexchange) } |
 | GET | `/v1/accounts/{accountId}/envelopes` | `EnvelopeResource#list` | `X-Api-Key` or OAuth (`documents:read`) | path `accountId*`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50)<br>query `search`: string<br>query `status`: string (`"open"`, `"closed"`) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`DocumentEnvelope`](#documentenvelope)> } |
 | POST | `/v1/accounts/{accountId}/envelopes` | `EnvelopeResource#create` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string<br>header `Idempotency-Key`: string | required; `application/json` [`EnvelopeCreateRequest`](#envelopecreaterequest) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`DocumentEnvelope`](#documentenvelope) } |
 | POST | `/v1/accounts/{accountId}/envelopes/estimate-cost` | `EnvelopeResource#estimate_cost` | `X-Api-Key` or OAuth (`documents:write`) | path `accountId*`: string | required; `application/json` [`EnvelopeCreateRequest`](#envelopecreaterequest) | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
@@ -195,7 +195,7 @@ A signer access code always travels separately from workspace credentials.
 | PUT | `/v1/accounts/{accountId}/members/{userId}/credentials` | `AccountResource#update_member_credentials` | `X-Api-Key` | path `accountId*`: string<br>path `userId*`: string | required; `application/json` object { `api_key`: boolean; `oauth_grants`: object; additional values: boolean } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`TeamCredentialReach`](#teamcredentialreach) } |
 | GET | `/v1/accounts/{accountId}/templates` | `TemplateResource#list` | `X-Api-Key` or OAuth (`templates:read`) | path `accountId*`: string<br>query `search`: string<br>query `status`: string<br>query `tags`: string<br>query `sort`: string<br>query `page`: integer (min: 1)<br>query `per-page`: integer (min: 1) (max: 50)<br>query `expand`: string (`"default_document_tags"`) | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: Array<[`Template`](#template)> } |
 | PUT | `/v1/accounts/{accountId}/templates/{templateId}/team` | `TemplateResource#set_team` | `X-Api-Key` or OAuth (`templates:write`) | path `accountId*`: string<br>path `templateId*`: string | required; `application/json` object { `team_id*`: string or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Template`](#template) } |
-| POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | `DocumentResource#create_from_template` | `X-Api-Key` or OAuth (`templates:write`) | path `accountId*`: string<br>path `templateId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `signers*`: Array<object { `role_id*`: string; `id`: string; `email`: string; `name`: string; `whatsapp_phone_number`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `embedded`: boolean; `step`: integer (min: 1); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }>; `editor_fields`: Array<object { `field_id*`: string; `value*`: string (min length: 1) or number or boolean (`true`) }>; `name`: string or null (max length: 255); `message`: string or null; `expires_at`: string or integer or null; `tags`: Array<string>; `team_id`: string or null; `require_signature_image`: boolean or null; `hide_signers`: boolean or null; `hide_signer_count`: boolean or null; `max_total_credits`: number or null (min: 0) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
+| POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | `DocumentResource#create_from_template` | `X-Api-Key` or OAuth (`templates:write`) | path `accountId*`: string<br>path `templateId*`: string<br>header `Idempotency-Key`: string | required; `application/json` object { `signers*`: Array<object { `role_id*`: string; `id`: string; `email`: string; `name`: string; `whatsapp_phone_number`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `embedded`: boolean; `step`: integer (min: 1); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`) }>; `editor_fields`: Array<object { `field_id*`: string; `value*`: string (min length: 1) or number or boolean (`true`) }>; `name`: string or null (max length: 255); `message`: string or null; `expires_at`: string or integer or null; `tags`: Array<string> (max items: 1000); `team_id`: string or null; `require_signature_image`: boolean or null; `hide_signers`: boolean or null; `hide_signer_count`: boolean or null; `max_total_credits`: number or null (min: 0) } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`Document`](#document) } |
 | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | `DocumentResource#estimate_cost_from_template` | `X-Api-Key` or OAuth (`templates:write`) | path `accountId*`: string<br>path `templateId*`: string | required; `application/json` object { `require_signature_image`: boolean or null; `tags`: Array<string>; `team_id`: string or null; `hide_signers`: boolean or null; `hide_signer_count`: boolean or null; `signers*`: Array<object { `role_id*`: string; `email`: string; `name`: string; `whatsapp_phone_number`: string; `verification_method`: string (`"Email"`, `"Whatsapp"`, `"DigitalCertificate"`, `"IdDocumentFaceMatchBasic"`); `notification_methods`: Array<string (`"Email"`, `"Whatsapp"`)> (max items: 1); `sign_as`: string or null (`"Sign"`, `"Approve"`, `"Acknowledge"`, `"Party"`, `"Witness"`, `"Intervening"`, `"Receipt"`, `"IssuerEndorserGuarantor"`, `"IssuerEndorserGuarantorSurety"`, `"Surety"`, `"PartySurety"`, `"JointDebtor"`, `"PartyJointDebtor"`, `"ContractingParty"`, `"ContractedParty"`, `"Landlord"`, `"Tenant"`, `"Buyer"`, `"Seller"`, `"AttorneyInFact"`, `"LegalRepresentative"`, `"Employer"`, `"Employee"`); `step`: integer (min: 1); `embedded`: boolean }>; `name`: string or null; `message`: string or null; `editor_fields`: Array<object { `field_id`: string; `value`: string or number or boolean }>; `expires_at`: string or integer or null; `max_total_credits`: number or null } | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`CostEstimate`](#costestimate) } |
 | GET | `/v1/users/self` | `UserResource#me` | `X-Api-Key` | None | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`UserWithAccounts`](#userwithaccounts) } |
 | GET | `/v1/accounts/{accountId}/webhooks/subscriptions` | `WebhookResource#get` | `X-Api-Key` or OAuth (`account:read`) | path `accountId*`: string | None | `200` `application/json` [`Envelope`](#envelope) plus object { `data`: [`WebhookSubscription`](#webhooksubscription) } |
@@ -422,7 +422,7 @@ to run does not count as an assignment. Deleting its document makes that future 
 
 `DocumentResource#list` accepts `tags` as a comma-separated String or an Array of tag IDs, which the SDK joins
 with commas. Matching documents carry every listed tag. Use names for `DocumentResource#replace_tags`
-and `#append_tags`. Unknown names can create new tags, including when a string looks like an ID.
+and `#append_tags`, up to 1,000 per request. Unknown names can create new tags, including when a string looks like an ID.
 Use the returned tag ID with `DocumentResource#detach_tag`. Tag names are limited to 64 characters
 after whitespace normalization and are compared ignoring case and accents. `DocumentResource#list_tags` accepts
 `expand:` with `in_use`, `documents_count`, `templates_count` and `default_for_templates_count`.
@@ -540,7 +540,8 @@ biometric processing, call `signers.start_identity_verification(consent: true, s
 Open the returned capture URL unchanged, including its fragment; it is a bearer link, so keep it out of logs
 and browser storage. The status response backfills pending provider decisions. `can_start` is true only before
 any session or after Expired; Pending, InReview, Approved, Declined and Abandoned cannot restart. A restart
-replaces an Expired session without another charge. Declined or Abandoned requires a new document and assignment.
+replaces an Expired session without another charge. Declined or Abandoned requires a new document and assignment,
+stops automatic reminders and makes manual reminders answer `400`.
 
 During InReview the signer may view, confirm data and sign. Certification waits for account approval; once all
 signers sign, the document can be `pending_identity_review`. Read `assignments.identity_review`, download only
@@ -572,7 +573,9 @@ deduplicate), `webhook-timestamp` (Unix seconds), and, when signing is enabled, 
 success. An event gets up to 6 attempts, about 10 minutes apart, for network failures, timeouts, `408`, `429` or `5xx`;
 other failures are final. After 10 failed deliveries the endpoint pauses. Probes run after 3 minutes, then 15,
 then 60, then every 6 hours; while the endpoint is active, success resumes delivery of missed events oldest first. `WebhookResource#retry_dispatch` forces a
-redelivery, and `#list_dispatches` filters by `endpoint_id`. The body is a [`WebhookEvent`](#webhookevent).
+redelivery with the event's same `webhook-id`, and `#list_dispatches` filters by `endpoint_id`. An event still being
+retried when a pause began is not sent once it is more than 7 days old. The body is a [`WebhookEvent`](#webhookevent);
+its `origin` is personal data of whoever acted, so store only what you need.
 
 Signatures follow the [Standard Webhooks](https://www.standardwebhooks.com) specification: `webhook-signature`
 holds space-separated `v1,<base64 HMAC-SHA256>` entries over `{webhook-id}.{webhook-timestamp}.{raw body}`, keyed
@@ -651,7 +654,8 @@ envelope to be closed and preserves its documents. Downloads return ZIP bytes.
 
 Embedded signing requires the Embed feature and API-key authentication; third-party OAuth cannot
 manage origins or create sessions. Register exact origins through `accounts.create_embed_origin`, mark an
-Email/Whatsapp signer `embedded: true`, then call `assignments.create_embed_session`. Load its returned URL in
+Email/Whatsapp signer `embedded: true`, then call `assignments.create_embed_session` with the API key of an owner
+or organizer. Each signer of an assignment can have 30 sessions per hour. Load the returned URL in
 an iframe within five minutes. `exchange_embed_session` is normally called by Assinafy's embed page; its token
 is consumed even on a `409`. It sends no workspace credentials and is never retried by the SDK.
 
@@ -867,7 +871,7 @@ verifier.event_data(event)           # => [] for an empty array, the document fo
 
 ## Schema catalog
 
-All 77 published schemas are listed below. `*` marks required properties. Nested fields are listed with dot notation; links identify reusable schemas. Examples use placeholder contacts.
+All 78 published schemas are listed below. `*` marks required properties. Nested fields are listed with dot notation; links identify reusable schemas. Examples use placeholder contacts.
 
 ### Account
 
@@ -1162,19 +1166,9 @@ A document activity event.
 | `event` | string | Event type code. Example: `"assignment_created"`. |
 | `message` | string |  Example: `"Assignment created by John Smith."`. |
 | `payload` | object or Array<any> or null; additional values: any (max items: 0) | `[]` for the events that record nothing (`document_uploaded`, `document_metadata_ready`, `document_prepared`). Otherwise an event-specific snapshot taken when the event happened, with the same keys as the webhook of that event (see **Webhook Payloads**). The common ones: `user_name` (`assignment_created`, `user_rejected_document`); `signer_full_name` (every `signer_*` and `signature_*` event); `signer_email`, `signer_whatsapp_phone_number` and `notification_method` (the `signature_*` events); `reviewer_name` (identity review decisions); `error_message` (`document_processing_failed`). `message` already carries the actor's name, translated, so clients can show it as is. A `*_at` key inside the payload is returned as an ISO 8601 string here, as in every API response, but as a Unix integer in webhook bodies. |
-| `origin` | object or null { `ip`: string or null; `location`: object { `city`: string; `region`: string; `region_code`: string; `postal_code`: string; `country`: string; `continent`: string; `latitude`: string; `longitude`: string; `timezone`: string; `metro_code`: string }; `user-agent`: string } | Request origin when available. |
+| `origin` | object or null { `ip`: string or null; `location`: [`RequestLocation`](#requestlocation); `user-agent`: string } | Request origin when available. |
 | `origin.ip` | string or null | `null` when the request carried no client address. Example: `"172.19.0.1"`. |
-| `origin.location` | object { `city`: string; `region`: string; `region_code`: string; `postal_code`: string; `country`: string; `continent`: string; `latitude`: string; `longitude`: string; `timezone`: string; `metro_code`: string } | Where the address is, when known: any of the keys below. |
-| `origin.location.city` | string |  Example: `"Florianópolis"`. |
-| `origin.location.region` | string |  Example: `"Santa Catarina"`. |
-| `origin.location.region_code` | string |  Example: `"SC"`. |
-| `origin.location.postal_code` | string |  Example: `"88000-000"`. |
-| `origin.location.country` | string |  Example: `"BR"`. |
-| `origin.location.continent` | string |  Example: `"SA"`. |
-| `origin.location.latitude` | string |  Example: `"-27.59"`. |
-| `origin.location.longitude` | string |  Example: `"-48.54"`. |
-| `origin.location.timezone` | string |  Example: `"America/Sao_Paulo"`. |
-| `origin.location.metro_code` | string |  Example: `"807"`. |
+| `origin.location` | [`RequestLocation`](#requestlocation) |  |
 | `origin.user-agent` | string |  |
 | `created_at` | string (format: date-time) |  Example: `"2022-07-19T19:28:13Z"`. |
 
@@ -1416,19 +1410,9 @@ A document activity of an envelope's trail, naming its document.
 | `event` | string | Event type code. Example: `"assignment_created"`. |
 | `message` | string |  Example: `"Assignment created by John Smith."`. |
 | `payload` | object or Array<any> or null; additional values: any (max items: 0) | `[]` for the events that record nothing (`document_uploaded`, `document_metadata_ready`, `document_prepared`). Otherwise an event-specific snapshot taken when the event happened, with the same keys as the webhook of that event (see **Webhook Payloads**). The common ones: `user_name` (`assignment_created`, `user_rejected_document`); `signer_full_name` (every `signer_*` and `signature_*` event); `signer_email`, `signer_whatsapp_phone_number` and `notification_method` (the `signature_*` events); `reviewer_name` (identity review decisions); `error_message` (`document_processing_failed`). `message` already carries the actor's name, translated, so clients can show it as is. A `*_at` key inside the payload is returned as an ISO 8601 string here, as in every API response, but as a Unix integer in webhook bodies. |
-| `origin` | object or null { `ip`: string or null; `location`: object { `city`: string; `region`: string; `region_code`: string; `postal_code`: string; `country`: string; `continent`: string; `latitude`: string; `longitude`: string; `timezone`: string; `metro_code`: string }; `user-agent`: string } | Request origin when available. |
+| `origin` | object or null { `ip`: string or null; `location`: [`RequestLocation`](#requestlocation); `user-agent`: string } | Request origin when available. |
 | `origin.ip` | string or null | `null` when the request carried no client address. Example: `"172.19.0.1"`. |
-| `origin.location` | object { `city`: string; `region`: string; `region_code`: string; `postal_code`: string; `country`: string; `continent`: string; `latitude`: string; `longitude`: string; `timezone`: string; `metro_code`: string } | Where the address is, when known: any of the keys below. |
-| `origin.location.city` | string |  Example: `"Florianópolis"`. |
-| `origin.location.region` | string |  Example: `"Santa Catarina"`. |
-| `origin.location.region_code` | string |  Example: `"SC"`. |
-| `origin.location.postal_code` | string |  Example: `"88000-000"`. |
-| `origin.location.country` | string |  Example: `"BR"`. |
-| `origin.location.continent` | string |  Example: `"SA"`. |
-| `origin.location.latitude` | string |  Example: `"-27.59"`. |
-| `origin.location.longitude` | string |  Example: `"-48.54"`. |
-| `origin.location.timezone` | string |  Example: `"America/Sao_Paulo"`. |
-| `origin.location.metro_code` | string |  Example: `"807"`. |
+| `origin.location` | [`RequestLocation`](#requestlocation) |  |
 | `origin.user-agent` | string |  |
 | `created_at` | string (format: date-time) |  Example: `"2022-07-19T19:28:13Z"`. |
 | `document_id` * | string | The document the activity is about. Example: `"document-id-example"`. |
@@ -1513,7 +1497,7 @@ A reusable field definition.
 | `type` | string | One of the types `GET /v1/field-types` lists, or a built-in one. A `checkbox` takes `true` (ticked) or `false`; a `choice` takes one of its `choices`, exactly. A required `checkbox` must be `true`. Example: `"signature"`. |
 | `choices` | Array<string> | A pick-one field's options (type `choice`): 2 to 20 different plain texts of up to 100 characters: no line break or other control character, `<`, `>` or HTML entity (`&amp;`), no space at either end, and only characters Windows-1252 has (the certificate prints them in it). Only a `choice` definition has them. On an assignment's item, the choices offered when the assignment was created: editing the definition changes them for later assignments only. Example: `["Mensal","Anual"]`. |
 | `display` | string (`"menu"`, `"radio"`) | How a pick-one (type `choice`) is shown on the signing page: `menu`, a dropdown, or `radio`, one button per choice. Only a `choice` definition has it; on an assignment's item it is the definition's as it is now. The certificate prints the chosen text either way. Example: `"menu"`. |
-| `regex` | string or null |  |
+| `regex` | string or null | A pattern, which must compile whatever the type. Only the values of `text`, `personName` and `companyName` fields are checked against it; with one, a value over 10,000 characters is not valid. |
 | `is_pre_defined` | boolean |  |
 | `is_active` | boolean | Whether the field is offered for new placements: the field list leaves an inactive one out unless `include_inactive` is set. Documents and templates already using an inactive field keep working: its values are still validated and signed. |
 | `is_required` | boolean |  |
@@ -1704,6 +1688,23 @@ Document alerts sent as push notifications to the user's phones, keyed by notifi
 | `DocumentExpired` | boolean | The signature deadline passed. Example: `true`. |
 | `SignerIdentityReviewRequired` | boolean | A signer's identity awaits the sender's review. The e-mail for this is always sent. Example: `true`. |
 | `SignerWhatsappFailed` | boolean | A WhatsApp notification to a signer could not be delivered. Example: `true`. |
+
+### RequestLocation
+
+Where the address is, when known: any of the keys below.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `city` | string |  Example: `"Florianópolis"`. |
+| `region` | string |  Example: `"Santa Catarina"`. |
+| `region_code` | string |  Example: `"SC"`. |
+| `postal_code` | string |  Example: `"88000-000"`. |
+| `country` | string |  Example: `"BR"`. |
+| `continent` | string |  Example: `"SA"`. |
+| `latitude` | string |  Example: `"-27.59"`. |
+| `longitude` | string |  Example: `"-48.54"`. |
+| `timezone` | string |  Example: `"America/Sao_Paulo"`. |
+| `metro_code` | string |  Example: `"807"`. |
 
 ### ResendCostEstimate
 
@@ -2047,11 +2048,11 @@ A single webhook delivery-history entry.
 | `webhook_id` | string or null | The `webhook-id` header of the request: the same on every attempt of this event to this endpoint. Example: `"webhook-id-example"`. |
 | `attempt` | integer or null | Which attempt of this event to this endpoint the entry records, counted from 1. Example: `2`. |
 | `kind` | string (`"scheduled"`, `"probe"`, `"manual"`) | `scheduled`: the delivery of the event as it happened; `probe`: the one delivery we send to a paused endpoint to see whether it answers; `manual`: asked for through **Retry webhook delivery** or **Send a test delivery**. Example: `"scheduled"`. |
-| `will_retry` | boolean | Whether another attempt follows this one. `false` on a delivered entry and on the last attempt of a failed one. Example: `true`. |
+| `will_retry` | boolean | Whether another attempt follows this one. `false` on a delivered entry and on the last attempt of a failed one. It can stay `true` on the last entry when an attempt could not be prepared on our side: that one counts, but leaves no entry. Example: `true`. |
 | `duration_ms` | integer or null | How long the endpoint took to answer or fail, in milliseconds. `null` when no request was sent (a host that does not resolve, an address that is not public) and on entries recorded before it was measured. Example: `184`. |
 | `http_status` | integer or null | HTTP status returned (null if connection failed). Example: `200`. |
 | `response_body` | string or null | Endpoint response body; one over 2,000 bytes is cut there and ends in `... (truncated)`. `null` unless the requester is an owner of the workspace. Example: `"OK"`. |
-| `error` | string or null | Delivery error message, if any. Example: `null`. |
+| `error` | string or null | Delivery error message, if any. For an owner of the workspace it can quote the endpoint's response. Example: `null`. |
 | `created_at` | string (format: date-time) |  Example: `"2024-01-15T10:30:00Z"`. |
 | `updated_at` | string (format: date-time) |  Example: `"2024-01-15T10:30:00Z"`. |
 
@@ -2092,9 +2093,10 @@ Body of every webhook delivery. Timestamps in the body (`created_at`, and the `*
 | `event` * | string | Event type. See **List webhook event types**; `webhook_test` is sent only by **Send a test delivery**. Example: `"signer_viewed_document"`. |
 | `message` | string or null | Reserved; currently always `null`. Example: `null`. |
 | `payload` | object or Array<any> or null; additional values: any (max items: 0) | Event-specific parameters. Events without parameters can carry `[]` or `null`. |
-| `origin` | object or null { `ip`: string; `user-agent`: string } | Where the action came from, when it was triggered by a request. |
-| `origin.ip` | string |  Example: `"203.0.113.7"`. |
-| `origin.user-agent` | string |  Example: `"Mozilla/5.0"`. |
+| `origin` | object or null { `ip`: string or null; `location`: [`RequestLocation`](#requestlocation); `user-agent`: string or null } | Where the action came from, when it was triggered by a request. |
+| `origin.ip` | string or null | `null` when the request carried no client address. Example: `"203.0.113.7"`. |
+| `origin.location` | [`RequestLocation`](#requestlocation) |  |
+| `origin.user-agent` | string or null |  Example: `"Mozilla/5.0"`. |
 | `created_at` * | integer | When the event was recorded (Unix timestamp, seconds). Example: `1790000000`. |
 | `subject` * | object; additional values: any | Who performed the action: a `User`, `Signer` or `Account` (the endpoint itself in a `webhook_test`; the document itself for `document_expiring`, `document_expired`, `signature_reminder_sent` and an automatic reminder's `signature_requested`), plus a `type` property naming it. An `Account` comes without its members. |
 | `object` * | object; additional values: any | What the action was performed on: a `Document`, `Signer` or `Template` with its relations expanded (the endpoint itself in a `webhook_test`), plus a `type` property naming it. |
